@@ -33,6 +33,13 @@ FBNode >> --> aNode [
 
 ]
 
+{ #category : 'comparing' }
+FBNode >> = anObject [
+
+	"For collections; #hash stays the identity hash, which a proxy forwards."
+	^ self isIdenticalTo: anObject
+]
+
 { #category : 'instance creation' }
 FBNode >> activateWith: anFBActivation [
 	anFBActivation node: self. 
@@ -238,6 +245,15 @@ FBNode >> isFlowTerminal [
 	implicit continuation past one of these"
 
 	^ false
+]
+
+{ #category : 'testing' }
+FBNode >> isIdenticalTo: anObject [
+
+	"What is no Object is a stand-in for another object, such as a database proxy, and decides for itself."
+	^ self == anObject or: [ 
+		  (anObject class includesBehavior: Object) not and: [ 
+			  anObject isIdenticalTo: self ] ]
 ]
 
 { #category : 'accessing' }
