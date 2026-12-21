@@ -1,0 +1,11 @@
+SmalltalkCISpec {
+  #loading : [
+    SCIMetacelloLoadSpec {
+      #baseline : 'FluxBase',
+      #load : [ 'Core', 'soil', 'Soil' ],
+      #platforms : [ #pharo ],
+      #directory : 'source',
+      #onConflict : #useIncoming
+    }
+  ]
+}
