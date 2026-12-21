@@ -28,7 +28,7 @@ FBTransition >> --> aNode [
 { #category : 'comparing' }
 FBTransition >> = anObject [
 
-	"For collections; #hash stays the identity hash, which a proxy forwards."
+	"Identity, like Object>>#=, only seen through a stand-in such as a database proxy. There is no equality by content here: two of us with the same id stay different. Overridden because collections ask #= and cannot be told to ask #isIdenticalTo:. #hash stays the identity hash, which a proxy forwards."
 	^ self isIdenticalTo: anObject
 ]
 
