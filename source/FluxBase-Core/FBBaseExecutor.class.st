@@ -35,7 +35,7 @@ FBBaseExecutor >> activationClass [
 { #category : 'accessing' }
 FBBaseExecutor >> activationOf: aFBNode [
 	^ (self activations reverse 
-				detect: [ :each | each node = aFBNode ]).
+				detect: [ :each | aFBNode isIdenticalTo: each node ]).
 ]
 
 { #category : 'accessing' }
@@ -183,7 +183,7 @@ FBBaseExecutor >> initialize [
 
 { #category : 'testing' }
 FBBaseExecutor >> isCreated [
-	^ (pending size = 1) and: [ pending first transition = flowInstance start ]
+	^ (pending size = 1) and: [ pending first transition isIdenticalTo: flowInstance start ]
 ]
 
 { #category : 'accessing' }

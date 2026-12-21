@@ -112,7 +112,7 @@ FBFlowInstance >> activeSubFlowInstance [
 { #category : 'accessing' }
 FBFlowInstance >> activationOfNode: aFBNode [
 	^ self activations 
-		detect: [ :each | each node = aFBNode ]
+		detect: [ :each | aFBNode isIdenticalTo: each node ]
 		ifNone: [ Error signal: 'no activation found for node' ]
 ]
 
@@ -548,7 +548,7 @@ FBFlowInstance >> parallelExecutorFrom: aNode ifAbsent: aBlock [
 	open - never a finished executor from an earlier iteration of an enclosing parallel
 	scope, which is what the stored collection used to allow"
 
-	^ self executors detect: [ :each | each isParallel and: [ each node = aNode ] ] ifNone: aBlock
+	^ self executors detect: [ :each | each isParallel and: [ aNode isIdenticalTo: each node ] ] ifNone: aBlock
 ]
 
 { #category : 'accessing' }

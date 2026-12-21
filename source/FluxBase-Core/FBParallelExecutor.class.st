@@ -58,7 +58,7 @@ FBParallelExecutor >> activationOf: aFBNode [
 	Every other node is looked up as before, and for those the newest one is right: only a
 	live scope looks a node up, and its own activations are the newest there are"
 
-	aFBNode = node ifFalse: [ ^ super activationOf: aFBNode ].
+	(aFBNode isIdenticalTo: node) ifFalse: [ ^ super activationOf: aFBNode ].
 	^ forkActivation ifNil: [ forkActivation := super activationOf: aFBNode ]
 ]
 
@@ -173,7 +173,7 @@ FBParallelExecutor >> scopeJoinActivation [
 	| join |
 	join := self scopeJoinNode ifNil: [ ^ nil ].
 	^ self activations reverse
-		detect: [ :each | each node == join and: [ each executor == self ] ]
+		detect: [ :each | (join isIdenticalTo: each node) and: [ each executor == self ] ]
 		ifNone: [ self activations add: (self newActivation node: join; yourself) ]
 ]
 
@@ -290,7 +290,7 @@ FBParallelExecutor >> lastValueOf: aFBNode [
 	(see FBParallelJoinNodeBehavior, and the FluxBase 'nested parallel node'
 	ticket this fixes)"
 	| activation |
-	aFBNode == node ifTrue: [ ^ list at: self currentIteration ].
+	(aFBNode isIdenticalTo: node) ifTrue: [ ^ list at: self currentIteration ].
 	activation := self activationOf: aFBNode.
 	^ (activation executor == self)
 		ifTrue: [ activation value at: self currentIteration ]
@@ -356,7 +356,7 @@ FBParallelExecutor >> outputFor: anActivation [
 	finished executor of an earlier outer iteration and freezing the output there
 	(FBFlowTest>>testNestedParallelNodeInnerForkOutputFollowsRunningIteration)"
 
-	self node == anActivation node ifTrue: [
+	(anActivation node isIdenticalTo: self node) ifTrue: [
 		(self activationOf: node) isDone ifTrue: [ ^ list first ].
 		^ list at: self currentIteration ].
 	(self activationOf: node) isDone ifTrue: [ ^ anActivation value first ].
@@ -407,7 +407,7 @@ FBParallelExecutor >> shouldFollowTransition: transition with: value [
 	the transition following the parallel node may have condition.
 	we make sure that this condition is evaluated before activating a given iteration value"
 
-	transition source = node ifFalse: [ ^ true ].
+	(transition source isIdenticalTo: node) ifFalse: [ ^ true ].
 	^ (self activationOf: node) shouldFollowTransition: transition with: value
 ]
 

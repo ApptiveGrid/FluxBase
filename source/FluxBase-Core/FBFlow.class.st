@@ -320,11 +320,11 @@ FBFlow >> convertNode: aNode toClass: aClass [
 	transient `node` ivar becoming persisted), this method would also need
 	to re-root/retire the old and new node objects explicitly."
 	| newNode |
-	(nodesMap at: aNode id ifAbsent: [ nil ]) == aNode
+	(aNode isIdenticalTo: (nodesMap at: aNode id ifAbsent: [ nil ]))
 		ifFalse: [ FBNodeNotFound signal: 'node is not managed by this flow' ].
 	newNode := aNode convertTo: aClass.
 	nodesMap at: newNode id put: newNode.
-	start == aNode ifTrue: [ start := newNode ].
+	(aNode isIdenticalTo: start) ifTrue: [ start := newNode ].
 	^ newNode
 ]
 

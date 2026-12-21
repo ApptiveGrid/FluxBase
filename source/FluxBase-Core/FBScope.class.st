@@ -97,7 +97,7 @@ FBScope >> iterationOwnedBy: aNode [
 	opened me as one of its iterations, else what my outer scope answers, nil at the
 	root. A token inside a parallel scope reads its iteration off this, however deeply
 	nested in sub flow calls or inner loops it stands (FBParallelExecutor>>iterationOf:)"
-	(ownerNode == aNode and: [ index notNil ]) ifTrue: [ ^ self ].
+	((aNode isIdenticalTo: ownerNode) and: [ index notNil ]) ifTrue: [ ^ self ].
 	^ outer ifNotNil: [ :each | each iterationOwnedBy: aNode ]
 ]
 
