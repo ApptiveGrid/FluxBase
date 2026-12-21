@@ -18,12 +18,14 @@ BaselineOfFluxBase >> baseline: spec [
 			package: 'FluxBase-Roassal' with: [
 				spec requires: #('FluxBase-Core') ];
 			package: 'FluxBase-Soil' with: [
-				spec requires: #('FluxBase-Core') ].
+				spec requires: #('FluxBase-Core') ];
+			package: 'FluxBase-Soil-Tests' with: [
+				spec requires: #('FluxBase-Core-Tests' 'FluxBase-Soil' 'Soil') ].
 			
 		spec 
 			group: 'Core' with: #('FluxBase-Core' 'FluxBase-Core-Tests');
 			group: 'Dev' with: #( 'Core' 'FluxBase-Roassal' );
-			group: 'soil' with: #( 'FluxBase-Core' 'FluxBase-Soil' );
+			group: 'soil' with: #( 'FluxBase-Core' 'FluxBase-Soil' 'FluxBase-Soil-Tests' );
 			group: 'default' with: #( 'Dev' ) ]
 ]
 
@@ -32,8 +34,8 @@ BaselineOfFluxBase >> soil: spec [
 
 	"The same Soil commit as BaselineOfApptiveCommon>>soil:, so that every image that
 	loads both names one Soil. Soil-Core is the part of Soil that FluxBase needs, without
-	tests (Soil's default group includes them). No group of this baseline lists the
-	project: it is loaded only where 'Soil' is named, the CI run for FluxBase-Soil.
+	tests (Soil's default group includes them). Only FluxBase-Soil-Tests requires the
+	project, so it is loaded only with the group soil, the CI run for FluxBase-Soil.
 	The group is called soil, in lower case: a group and a project share one namespace
 	in a baseline and names are compared case-sensitively, so Soil is the project and
 	soil the group."
