@@ -166,7 +166,7 @@ FBSubFlowExecutor >> settleAfterWithdrawal [
         callerActivation token cancelled.
         ^ self popThenResume: [ ] ].
     childInstance atEnd ifFalse: [ ^ self ].
-    (childInstance activations anySatisfy: [ :each | each node == childInstance flow end ])
+    (childInstance activations anySatisfy: [ :each | each node isIdenticalTo: childInstance flow end ])
         ifTrue: [ self finish ]
         ifFalse: [ self failCallerWith: 'sub flow was cancelled before reaching its end' ]
 ]

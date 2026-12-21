@@ -54,7 +54,7 @@ FBWaitingEntry >> printOn: aStream [
 { #category : 'testing' }
 FBWaitingEntry >> matchesSuspension: anObject [
 	"by identity - see FBWaitingAddress>>matchesSuspension:"
-	^ suspension == anObject
+	^ suspension isIdenticalTo: anObject
 ]
 
 { #category : 'resuming' }

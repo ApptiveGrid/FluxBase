@@ -64,7 +64,7 @@ FBWaitingReservation >> printOn: aStream [
 FBWaitingReservation >> reservesWaitAt: aNode forToken: aToken [
 	"do I stand for a wait at aNode on aToken's strand? Asked when such a wait parks, so
 	that it does not mint a second address next to me"
-	^ targetNode == aNode and: [ aToken notNil and: [ aToken hasAncestor: anchorToken ] ]
+	^ (aNode isIdenticalTo: targetNode) and: [ aToken notNil and: [ aToken hasAncestor: anchorToken ] ]
 ]
 
 { #category : 'resuming' }
@@ -87,7 +87,7 @@ FBWaitingReservation >> resumeIn: anInstance with: aValue [
 	FBBaseExecutor>>resume:withToken:value:, which clears that for every continuation"
 
 	anInstance activeExecutors do: [ :executor |
-		(executor suspended detect: [ :each | each waitingNode == targetNode ] ifNone: [ nil ])
+		(executor suspended detect: [ :each | each waitingNode isIdenticalTo: targetNode ] ifNone: [ nil ])
 			ifNotNil: [ :found |
 				(executor
 					takeTokenForSuspended: found
