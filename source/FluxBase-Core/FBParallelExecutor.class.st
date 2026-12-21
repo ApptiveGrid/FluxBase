@@ -188,7 +188,7 @@ FBParallelExecutor >> scopeJoinNode [
 	completes without an arrival, which is the one moment no iteration has led the way"
 	| seen frontier openLeaf |
 	openLeaf := false.
-	seen := IdentitySet new.
+	seen := Set new.
 	frontier := OrderedCollection new.
 	node outgoing do: [ :each | frontier add: each target -> 0 ].
 	[ frontier isEmpty ] whileFalse: [
