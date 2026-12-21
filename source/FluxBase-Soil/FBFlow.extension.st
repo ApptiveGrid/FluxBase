@@ -1,0 +1,10 @@
+Extension { #name : 'FBFlow' }
+
+{ #category : '*FluxBase-Soil' }
+FBFlow class >> isSoilClusterRoot [
+
+	"Soil reads this on the class of an object it writes. Answering true makes every
+	flow -- and every subclass of FBFlow -- a cluster of its own that is shared by
+	reference, instead of a copy inside the cluster of whatever points to it."
+	^ true
+]
