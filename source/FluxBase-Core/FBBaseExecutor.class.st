@@ -96,7 +96,7 @@ FBBaseExecutor >> addWaiting: aNode withToken: aToken [
 	FBParallelExecutorTest>>testEverySuspensionOfOneTransitionKeepsItsOwnToken."
 	suspended add: aNode.
 	aToken ifNotNil: [
-		suspendedTokens ifNil: [ suspendedTokens := IdentityDictionary new ].
+		suspendedTokens ifNil: [ suspendedTokens := Dictionary new ].
 		(suspendedTokens at: aNode ifAbsentPut: [ OrderedCollection new ])
 			add: aToken ]
 ]
@@ -227,8 +227,10 @@ FBBaseExecutor >> takeTokenForSuspended: anObject [
 
 	anObject is whatever #addWaiting:withToken: put into #suspended, and that is read
 	as a transition or as a node depending on the layer - ApptiveBase suspends
-	transitions - so there is no one class to name it after. The lookup is by identity,
-	so it has to be the very object that was suspended.
+	transitions - so there is no one class to name it after. The lookup compares with #=, which
+	for a node or a transition is identity seen through a proxy, so it finds the
+	object that was suspended or its stand-in. A queue persisted as an
+	IdentityDictionary keeps comparing by identity until it is replaced.
 
 	Oldest first: the tokens of one object are a queue (see #addWaiting:withToken:) and
 	#suspended holds its suspensions in the order they happened, so a resume that takes
