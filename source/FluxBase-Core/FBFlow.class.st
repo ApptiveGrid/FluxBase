@@ -314,11 +314,16 @@ FBFlow >> convertNode: aNode toClass: aClass [
 	up fully detached and unreferenced; there is nothing further to clean up
 	on it.
 
-	This is durable purely because FBNode is never itself a Soil root -- it
-	only persists as part of its owning AGFlowHolder's cluster. If that ever
-	changes (FBNode class>>isSoilClusterRoot, or AGFlowInstanceHook's
-	transient `node` ivar becoming persisted), this method would also need
-	to re-root/retire the old and new node objects explicitly."
+	Under FluxBase-Soil the node, its transitions and the flow are Soil
+	clusters of their own, and the conversion holds: the new node is a new
+	record, the flow and the repointed transitions are written again, and the
+	old node's record stays in the database with nothing referring to it (Soil's
+	offline garbage collection can remove it). Writing needs no markDirty: the
+	flow and the transitions are changed through their proxies. What it does
+	not reach are flow instances: an instance keeps the node it waits on, in
+	its activation and in the token it parked, and cannot resume once the flow
+	hands out another node for it. Convert only nodes no instance is waiting
+	on."
 	| newNode |
 	(aNode isIdenticalTo: (nodesMap at: aNode id ifAbsent: [ nil ]))
 		ifFalse: [ FBNodeNotFound signal: 'node is not managed by this flow' ].
