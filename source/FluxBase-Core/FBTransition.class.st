@@ -25,6 +25,13 @@ FBTransition >> --> aNode [
 	^ target --> aNode
 ]
 
+{ #category : 'comparing' }
+FBTransition >> = anObject [
+
+	"Identity, like Object>>#=, only seen through a stand-in such as a database proxy. There is no equality by content here: two of us with the same id stay different. Overridden because collections ask #= and cannot be told to ask #isIdenticalTo:. #hash stays the identity hash, which a proxy forwards."
+	^ self isIdenticalTo: anObject
+]
+
 { #category : 'visiting' }
 FBTransition >> acceptFluxBase: aVisitor [
 	^ aVisitor visitTransition: self
@@ -81,6 +88,15 @@ FBTransition >> id [
 FBTransition >> initialize [ 
 	super initialize.
 	id := FBIdGenerator current newId
+]
+
+{ #category : 'testing' }
+FBTransition >> isIdenticalTo: anObject [
+
+	"What is no Object is a stand-in for another object, such as a database proxy, and decides for itself."
+	^ self == anObject or: [ 
+		  (anObject class includesBehavior: Object) not and: [ 
+			  anObject isIdenticalTo: self ] ]
 ]
 
 { #category : 'printing' }
