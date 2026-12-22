@@ -204,6 +204,40 @@ FBFlowCopyGraphTest >> testPropertiesAreTheCopysOwn [
 ]
 
 { #category : 'tests' }
+FBFlowCopyGraphTest >> testRemovingAnotherNodeLeavesTheStart [
+
+	| flow start |
+	flow := self branchingFlow.
+	start := flow start.
+	flow removeNode: (flow nodeWithName: 'a').
+	(flow nodeWithName: 'b') remove.
+	self assert: (flow instVarNamed: #start) == start
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testRemovingTheStartNodeLeavesNoStart [
+	"by either way of removing a node, and handed the node itself or a stand-in for it"
+
+	{
+		[ :flow :start | flow removeNode: start ].
+		[ :flow :start | start remove ].
+		[ :flow :start | flow removeNode: (FBTestForwardingProxy on: start) ].
+		[ :flow :start | flow removeNode: (FBTestIdentityProxy on: start) ] } do: [ :remove |
+		| flow start copy newStart |
+		flow := self branchingFlow.
+		start := flow start.
+		remove value: flow value: start.
+		self assert: (flow instVarNamed: #start) isNil.
+		copy := flow copyGraph.
+		self assert: copy connectsLike: flow.
+		self assert: copy nodes size equals: flow nodes size.
+		self assert: (copy instVarNamed: #start) isNil.
+		newStart := flow start.
+		self deny: newStart == start.
+		self assert: (flow nodeWithId: newStart id) == newStart ]
+]
+
+{ #category : 'tests' }
 FBFlowCopyGraphTest >> testStartAndNameAreThoseOfTheCopy [
 
 	| flow copy |

@@ -103,6 +103,18 @@ FBWorkflowTest >> testATestInstanceRunsOnTheDraft [
 ]
 
 { #category : 'tests' }
+FBWorkflowTest >> testAVersionCanBeMadeAfterTheStartOfTheDraftWasRemoved [
+	| workflow version |
+	workflow := self workflow.
+	workflow draft removeNode: workflow draft start.
+	workflow draftChanged.
+	version := workflow createVersion.
+	self assert: version copies: workflow draft.
+	"the variable and not #start, which would make a new start node"
+	self assert: (version instVarNamed: #start) isNil
+]
+
+{ #category : 'tests' }
 FBWorkflowTest >> testAVersionIsACopyThatLaterEditsDoNotReach [
 	| workflow draft version wiring task added |
 	workflow := self workflow.
