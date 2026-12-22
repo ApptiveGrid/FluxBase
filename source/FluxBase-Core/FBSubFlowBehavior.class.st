@@ -34,7 +34,7 @@ FBSubFlowBehavior >> execute [
     make one step of the caller span the whole sub flow"
     | childScope childInstance |
     childScope := self buildChildScope.
-    childInstance := self node subFlow newInstance.
+    childInstance := self node subFlow newSubFlowInstance.
     childInstance scope: childScope.
     "initialize the child's executor and initial value without executing anything"
     childInstance initialValue: self argument.

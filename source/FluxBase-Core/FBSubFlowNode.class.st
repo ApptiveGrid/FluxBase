@@ -35,10 +35,10 @@ FBSubFlowNode >> subFlow [
 ]
 
 { #category : 'accessing' }
-FBSubFlowNode >> subFlow: aFBFlow [
-    aFBFlow endNodes size = 1
-        ifFalse: [ FBSubFlowInvalidTarget signal: 'sub flow must have exactly one end node, got ', aFBFlow endNodes size printString ].
-    subFlow := aFBFlow
+FBSubFlowNode >> subFlow: aFlowOrWorkflow [
+    "what I call: an FBFlow, or an FBWorkflow to run each call on its current version"
+    aFlowOrWorkflow validateAsSubFlow.
+    subFlow := aFlowOrWorkflow
 ]
 
 { #category : 'testing' }
