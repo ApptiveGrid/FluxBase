@@ -1,9 +1,9 @@
 "
-Documents how FBNode, FBTransition and FBFlow compare: by identity, and proxy-proof. A stand-in for the real object (a Soil proxy, here FBTestForwardingProxy and FBTestIdentityProxy) is equal to the object it stands for, in all four cases (object/object, proxy/object, object/proxy, proxy/proxy), for #isIdenticalTo: and for #=. Two different objects stay different, even with the same id. Without a proxy everything is identity.
+Documents how FBNode, FBTransition, FBFlow and FBFlowVersion compare: by identity, and proxy-proof. A stand-in for the real object (a Soil proxy, here FBTestForwardingProxy and FBTestIdentityProxy) is equal to the object it stands for, in all four cases (object/object, proxy/object, object/proxy, proxy/proxy), for #isIdenticalTo: and for #=. Two different objects stay different, even with the same id. Without a proxy everything is identity.
 
 #hash is not overridden: it stays the identity hash, and a proxy forwards it, so a Set, a Dictionary and an OrderedCollection find the object by its proxy and the other way round. What cannot work are the identity collections and #==: a proxy answers #identityHash and #== itself, so IdentitySet, IdentityDictionary and #identityIncludes: do not find it.
 
-These tests need nothing from apptive-common: both proxies and the three classes answer #isIdenticalTo: themselves.
+These tests need nothing from apptive-common: both proxies and the four classes answer #isIdenticalTo: themselves.
 "
 Class {
 	#name : 'FBIdentityComparisonTest',
@@ -15,11 +15,12 @@ Class {
 { #category : 'private' }
 FBIdentityComparisonTest >> casesDo: aBlock [
 
-	"Evaluate aBlock with two different objects of each of the three classes and each of the two proxy classes."
+	"Evaluate aBlock with two different objects of each of the four classes and each of the two proxy classes."
 	{ 
 		[ FBNode new ].
 		[ FBTransition new ].
-		[ FBFlow new ] } do: [ :builder | 
+		[ FBFlow new ].
+		[ FBFlowVersion new ] } do: [ :builder | 
 		{ 
 			FBTestForwardingProxy.
 			FBTestIdentityProxy } do: [ :proxyClass | 

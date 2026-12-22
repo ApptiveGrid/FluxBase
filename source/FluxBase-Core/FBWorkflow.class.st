@@ -1,5 +1,5 @@
 "
-A workflow is the long-lived object around flows that change over time. It holds exactly one editable flow, the draft (the same object over all versions), and the current version, an FBVersionedFlow. Older versions are reached from the current one through #previous; nothing else lists them, so that loading a workflow does not get slower with every version.
+A workflow is the long-lived object around flows that change over time. It holds exactly one editable flow, the draft (the same object over all versions), and the current version, an FBFlowVersion, which holds a copy of the graph of the draft as a flow of the class of the draft. Older versions are reached from the current one through #previous; nothing else lists them, so that loading a workflow does not get slower with every version.
 
 New instances run on the current version (#newInstance), instances started before stay on theirs, and a test instance runs on the draft (#newTestInstance). Whoever changes the draft tells me with #draftChanged.
 
@@ -18,25 +18,21 @@ Class {
 	#tag : 'Model'
 }
 
-{ #category : 'accessing' }
-FBWorkflow >> activationClass [
-	"the class of the activations of my versions, see FBVersionedFlow>>activationClass. By default the one my draft uses"
-
-	^ self draft activationClass
-]
-
 { #category : 'versioning' }
 FBWorkflow >> createVersion [
-	"Answer a new version with a copy of the graph of my draft and make it my current one. The draft is not changed."
+	"Answer a new version with a copy of the graph of my draft and make it my current one. The graph of the draft is not changed, except that a draft without a start node gets one."
 
-	| version |
-	version := FBVersionedFlow new.
-	self draft copyGraphInto: version.
+	| flow version |
+	"A flow makes its start node when it is first read, and a version may not be written. So the draft makes it now and the copy has one"
+	self draft start.
+	flow := self draft copyGraph.
+	flow workflow: self.
+	version := FBFlowVersion new.
 	version
 		number: (currentVersion ifNil: [ 1 ] ifNotNil: [ :former | former number + 1 ]);
 		createdAt: DateAndTime now;
 		previous: currentVersion;
-		workflow: self.
+		flow: flow.
 	currentVersion := version.
 	hasUnversionedChanges := false.
 	^ version
@@ -51,7 +47,7 @@ FBWorkflow >> createsVersionOnDemand [
 
 { #category : 'accessing' }
 FBWorkflow >> currentVersion [
-	"the FBVersionedFlow new instances run on, or nil as long as there is none"
+	"the FBFlowVersion whose flow new instances run on, or nil as long as there is none"
 
 	^ currentVersion
 ]
@@ -64,7 +60,7 @@ FBWorkflow >> discardDraft [
 	version := self currentVersion ifNil: [
 		           FBWorkflowWithoutVersion signal: 'a draft cannot be discarded as long as there is no version' ].
 	self draft removeAllNodes.
-	version copyGraphInto: self draft.
+	version flow copyGraphInto: self draft.
 	hasUnversionedChanges := false.
 	self discardTestInstance
 ]
@@ -121,7 +117,7 @@ FBWorkflow >> newInstance [
 		ifTrue: [ self createVersion ].
 	self currentVersion ifNil: [
 		FBWorkflowWithoutVersion signal: 'there is no version to create an instance of' ].
-	^ self currentVersion newInstance
+	^ self currentVersion flow newInstance
 ]
 
 { #category : 'instance creation' }

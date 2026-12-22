@@ -44,6 +44,15 @@ FBSoilWorkflowTest >> objectIdsOf: aFlow [
 ]
 
 { #category : 'private' }
+FBSoilWorkflowTest >> objectIdsOfVersion: aVersion [
+	"the object ids of the version, first, and of its flow, nodes and transitions"
+
+	^ (OrderedCollection with: (transaction objectIdOf: aVersion))
+		  addAll: (self objectIdsOf: aVersion flow);
+		  yourself
+]
+
+{ #category : 'private' }
 FBSoilWorkflowTest >> partsOf: aFlow [
 
 	^ (OrderedCollection with: aFlow)
@@ -61,11 +70,10 @@ FBSoilWorkflowTest >> positionsOf: someObjectIds [
 ]
 
 { #category : 'tests' }
-FBSoilWorkflowTest >> testALoadedVersionAsksItsWorkflowForTheActivationClass [
+FBSoilWorkflowTest >> testALoadedVersionHasTheClassOfTheDraft [
 
 	| workflow version instance |
 	workflow := self workflow.
-	workflow draft: (workflow draft copyGraphInto: FBTestFlow new).
 	[
 	FBTestFlow activationClass: FBTestActivation.
 	workflow createVersion.
@@ -74,9 +82,9 @@ FBSoilWorkflowTest >> testALoadedVersionAsksItsWorkflowForTheActivationClass [
 
 	version := (self fetch: #workflow) currentVersion.
 	self assert: version isSoilProxy.
-	self assert: version workflow isSoilProxy.
-	self assert: version activationClass identicalTo: FBTestActivation.
-	instance := version newInstance.
+	self assert: version flow isSoilProxy.
+	self assert: (version flow isMemberOf: FBTestFlow).
+	instance := version flow newInstance.
 	instance executeWith: 1.
 	self assert: instance state equals: #done.
 	self assert: instance activations isNotEmpty.
@@ -105,8 +113,8 @@ FBSoilWorkflowTest >> testASubFlowCallOfALoadedWorkflowRunsItsCurrentVersion [
 	self assert: instance state equals: #done.
 	workflow := self fetch: #workflow.
 	child := instance subFlowInstances first flow.
-	self assert: child number equals: 2.
-	self assert: (child isIdenticalTo: workflow currentVersion).
+	self assert: child version number equals: 2.
+	self assert: (child isIdenticalTo: workflow currentVersion flow).
 	self assert: ((self nodeNamed: 'call' in: (self fetch: #caller)) subFlow isIdenticalTo: workflow)
 ]
 
@@ -130,8 +138,8 @@ FBSoilWorkflowTest >> testASubFlowNodeHoldingAWorkflowAloneRunsItsNewVersion [
 	self assert: instance state equals: #done.
 	child := instance subFlowInstances first flow.
 	workflow := (self nodeNamed: 'call' in: (self fetch: #caller)) subFlow.
-	self assert: child number equals: 2.
-	self assert: (child isIdenticalTo: workflow currentVersion).
+	self assert: child version number equals: 2.
+	self assert: (child isIdenticalTo: workflow currentVersion flow).
 	self assert: (workflow draft workflow isIdenticalTo: workflow)
 ]
 
@@ -147,13 +155,13 @@ FBSoilWorkflowTest >> testAVersionSharesNoNodeOrTransitionWithTheDraftAfterReloa
 
 	workflow := self fetch: #workflow.
 	draftIds := self objectIdsOf: workflow draft.
-	firstIds := self objectIdsOf: workflow currentVersion previous.
-	secondIds := self objectIdsOf: workflow currentVersion.
+	firstIds := self objectIdsOf: workflow currentVersion previous flow.
+	secondIds := self objectIdsOf: workflow currentVersion flow.
 	self assert: (draftIds , firstIds , secondIds) asSet size equals: draftIds size * 3.
-	self assert: (self wiringOf: workflow currentVersion) equals: (self wiringOf: workflow draft).
-	self assert: (self wiringOf: workflow currentVersion previous) equals: (self wiringOf: workflow draft).
-	workflow currentVersion nodes do: [ :each |
-		self assert: (each flow isIdenticalTo: workflow currentVersion).
+	self assert: (self wiringOf: workflow currentVersion flow) equals: (self wiringOf: workflow draft).
+	self assert: (self wiringOf: workflow currentVersion previous flow) equals: (self wiringOf: workflow draft).
+	workflow currentVersion flow nodes do: [ :each |
+		self assert: (each flow isIdenticalTo: workflow currentVersion flow).
 		self deny: (each isIdenticalTo: (workflow draft nodeWithId: each id)) ]
 ]
 
@@ -181,16 +189,17 @@ FBSoilWorkflowTest >> testAnInstanceStaysOnItsVersionAfterReload [
 	self assertTheGraphIsSharedBy: instance.
 	first := workflow currentVersion previous.
 	self assert: first number equals: 1.
-	self assert: (instance flow isIdenticalTo: first).
+	self assert: (instance flow isIdenticalTo: first flow).
+	self assert: instance flow version number equals: 1.
 	instance resumeWaitingAt: instance suspended first with: 7.
 	instance execute.
 	self assert: instance state equals: #done.
 	self assert: (instance activations anySatisfy: [ :each | each node name = 'task' ]).
-	self assert: (instance activations allSatisfy: [ :each | each node flow isIdenticalTo: first ]).
+	self assert: (instance activations allSatisfy: [ :each | each node flow isIdenticalTo: first flow ]).
 
 	newer := workflow newInstance.
-	self assert: (newer flow isIdenticalTo: workflow currentVersion).
-	self assert: newer flow number equals: 2.
+	self assert: (newer flow isIdenticalTo: workflow currentVersion flow).
+	self assert: newer flow version number equals: 2.
 	newer executeWith: 1.
 	newer resumeWaitingAt: newer suspended first with: 7.
 	newer execute.
@@ -209,7 +218,8 @@ FBSoilWorkflowTest >> testBackReferencesReachAWorkflowThatAnotherObjectHolds [
 	self commitAndReload.
 
 	workflow := (self fetch: #holder) first.
-	self assert: (workflow currentVersion workflow isIdenticalTo: workflow).
+	self assert: (workflow currentVersion flow workflow isIdenticalTo: workflow).
+	self assert: (workflow currentVersion flow version isIdenticalTo: workflow currentVersion).
 	self assert: (workflow draft workflow isIdenticalTo: workflow)
 ]
 
@@ -231,8 +241,8 @@ FBSoilWorkflowTest >> testCreateVersionWritesNewRecordsAndTheWorkflowOnly [
 		workflow createVersion.
 		self commitAndReload.
 
-		"the new version, its nodes and its transitions"
-		self assert: self recordCount - ids size equals: (self partsOf: (self fetch: #workflow) draft) size.
+		"the flow of the new version, its nodes and transitions, and the version itself"
+		self assert: self recordCount - ids size equals: (self partsOf: (self fetch: #workflow) draft) size + 1.
 		changed := (1 to: ids size)
 			           reject: [ :index | (positions at: index) = (self positionsOf: { (ids at: index) }) first ]
 			           thenCollect: [ :index | ids at: index ].
@@ -267,10 +277,28 @@ FBSoilWorkflowTest >> testDiscardingTheDraftSurvivesReload [
 	self deny: workflow hasUnversionedChanges.
 	self assert: (transaction objectIdOf: workflow draft) equals: draftId.
 	self assert: (workflow draft workflow isIdenticalTo: workflow).
-	self assert: (self wiringOf: workflow draft) equals: (self wiringOf: workflow currentVersion).
-	self assert: ((self objectIdsOf: workflow draft) asSet intersection: (self objectIdsOf: workflow currentVersion)) isEmpty.
+	self assert: (self wiringOf: workflow draft) equals: (self wiringOf: workflow currentVersion flow).
+	self assert: ((self objectIdsOf: workflow draft) asSet intersection: (self objectIdsOf: workflow currentVersion flow)) isEmpty.
 	self assert: (workflow draft nodes allSatisfy: [ :each | each flow isIdenticalTo: workflow draft ]).
 	self assert: workflow discardCount equals: 2
+]
+
+{ #category : 'tests' }
+FBSoilWorkflowTest >> testEveryVersionHasARecordOfItsOwn [
+	"and so loading the workflow does not load its history"
+
+	| workflow current previous |
+	workflow := self workflow.
+	workflow createVersion.
+	workflow createVersion.
+	self store: workflow at: #workflow.
+	self commitAndReload.
+
+	current := (self fetch: #workflow) currentVersion.
+	self assert: current isSoilProxy.
+	previous := current previous.
+	self assert: previous isSoilProxy.
+	self deny: (self hasRead: (transaction objectIdOf: previous))
 ]
 
 { #category : 'tests' }
@@ -284,8 +312,8 @@ FBSoilWorkflowTest >> testOlderVersionsAreNotReadWhenTheWorkflowIsUsed [
 	self store: workflow at: #workflow.
 	self commitAndReload.
 	workflow := self fetch: #workflow.
-	firstIds := self objectIdsOf: workflow currentVersion previous previous.
-	secondIds := self objectIdsOf: workflow currentVersion previous.
+	firstIds := self objectIdsOfVersion: workflow currentVersion previous previous.
+	secondIds := self objectIdsOfVersion: workflow currentVersion previous.
 	self commitAndReload.
 
 	workflow := self fetch: #workflow.
@@ -303,6 +331,7 @@ FBSoilWorkflowTest >> testOlderVersionsAreNotReadWhenTheWorkflowIsUsed [
 	"asking the predecessor for something reads it, and only it"
 	self assert: previous number equals: 2.
 	self assert: (self hasRead: secondIds first).
+	self assert: (secondIds allButFirst noneSatisfy: [ :each | self hasRead: each ]).
 	self assert: (firstIds noneSatisfy: [ :each | self hasRead: each ])
 ]
 
@@ -329,9 +358,9 @@ FBSoilWorkflowTest >> testOnDemandTheVersionMadeByNewInstanceSurvivesReload [
 	self deny: workflow hasUnversionedChanges.
 	self assert: current number equals: 2.
 	self assert: current previous number equals: 1.
-	self assert: (instance flow isIdenticalTo: current).
-	self assert: (current nodes anySatisfy: [ :each | each name = 'changed' ]).
-	self assert: (current previous nodes anySatisfy: [ :each | each name = 'task' ])
+	self assert: (instance flow isIdenticalTo: current flow).
+	self assert: (current flow nodes anySatisfy: [ :each | each name = 'changed' ]).
+	self assert: (current previous flow nodes anySatisfy: [ :each | each name = 'task' ])
 ]
 
 { #category : 'tests' }
@@ -379,8 +408,9 @@ FBSoilWorkflowTest >> testVersionsAndTheirReferencesSurviveReload [
 	self assert: { first number. second number. third number } equals: #( 1 2 3 ).
 	self assert: { first createdAt. second createdAt. third createdAt } equals: created asArray.
 	{ first. second. third } do: [ :each |
-		self assert: (each isMemberOf: FBVersionedFlow).
-		self assert: (each workflow isIdenticalTo: workflow) ].
+		self assert: (each isMemberOf: FBFlowVersion).
+		self assert: (each flow version isIdenticalTo: each).
+		self assert: (each flow workflow isIdenticalTo: workflow) ].
 	self assert: (workflow draft workflow isIdenticalTo: workflow)
 ]
 
