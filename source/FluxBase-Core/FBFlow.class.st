@@ -333,6 +333,43 @@ FBFlow >> convertNode: aNode toClass: aClass [
 	^ newNode
 ]
 
+{ #category : 'copying' }
+FBFlow >> copyGraph [
+	"Answer a new flow of my class with a copy of my graph, see #copyGraphInto:"
+
+	^ self copyGraphInto: self class new
+]
+
+{ #category : 'copying' }
+FBFlow >> copyGraphInto: aFlow [
+	"Fill aFlow, which must have no nodes, with a copy of my graph and answer it. Every node and transition is a new object with the id of the one it is a copy of. The order of my nodes, and of the incoming and outgoing transitions of each node, is kept: gateways and #first depend on it. aFlow also gets my name and the copy of my start. Nothing of me is changed.
+
+	The nodes are connected directly and not through #addOutgoing:, which checks for cycles and appends in the order of the calls. The copies are found in dictionaries that compare with #=, which for nodes and transitions is #isIdenticalTo:, so that a graph holding database proxies copies too."
+
+	| nodeCopies transitionCopies copyOfTransition |
+	aFlow nodes isEmpty ifFalse: [ FBFlowNotEmpty signal: 'a graph can only be copied into a flow without nodes' ].
+	nodeCopies := Dictionary new.
+	transitionCopies := Dictionary new.
+	copyOfTransition := [ :transition |
+		transitionCopies at: transition ifAbsentPut: [
+			transition copy
+				source: (nodeCopies at: transition source);
+				target: (nodeCopies at: transition target);
+				yourself ] ].
+	self nodes do: [ :each |
+		| nodeCopy |
+		nodeCopy := each copy.
+		nodeCopies at: each put: nodeCopy.
+		aFlow addNode: nodeCopy ].
+	self nodes do: [ :each |
+		(nodeCopies at: each)
+			setIncoming: (each incoming collect: copyOfTransition);
+			setOutgoing: (each outgoing collect: copyOfTransition) ].
+	start ifNotNil: [ aFlow start: (nodeCopies at: start) ].
+	aFlow name: name.
+	^ aFlow
+]
+
 { #category : 'accessing' }
 FBFlow >> end [
 	start ifNil: [ Error signal: 'Cannot find end without a start node being present' ].

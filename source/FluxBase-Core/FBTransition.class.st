@@ -99,6 +99,15 @@ FBTransition >> isIdenticalTo: anObject [
 			  anObject isIdenticalTo: self ] ]
 ]
 
+{ #category : 'copying' }
+FBTransition >> postCopy [
+	"A copy of me keeps my id and connects nothing yet: whoever copies me sets #source and #target (FBFlow>>copyGraphInto:)"
+
+	super postCopy.
+	source := nil.
+	target := nil
+]
+
 { #category : 'printing' }
 FBTransition >> printOn: aStream [ 
 	source printOn: aStream.
