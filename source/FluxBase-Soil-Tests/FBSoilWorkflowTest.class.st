@@ -1,7 +1,7 @@
 "
 An FBWorkflow and its versions in a Soil database in which nodes, transitions and flows are clusters of their own (FluxBase-Soil). Versions, their predecessors and the references back to the workflow have to come back from the database, a new version may write nothing of the draft or of older versions again, and older versions are read only when somebody asks for them.
 
-FBWorkflow itself is no cluster root per its class. The workflows of these tests are stored under a key of the database root, and a SoilPersistentDictionary makes each of its values a root, so that the draft and the versions refer to one record of the workflow. What happens to a workflow that is only held by another object is in #testBackReferencesReachAWorkflowThatAnotherObjectHolds.
+FBWorkflow is a cluster root as well, so that the draft and the versions refer to one record of the workflow, no matter what holds it: a key of the database root, another object or only a sub flow node of a calling flow.
 "
 Class {
 	#name : 'FBSoilWorkflowTest',
@@ -111,6 +111,31 @@ FBSoilWorkflowTest >> testASubFlowCallOfALoadedWorkflowRunsItsCurrentVersion [
 ]
 
 { #category : 'tests' }
+FBSoilWorkflowTest >> testASubFlowNodeHoldingAWorkflowAloneRunsItsNewVersion [
+	"nothing but the node of the calling flow holds the workflow. The new version is made on what the draft names as its workflow, which has to be the one the node calls"
+
+	| workflow instance child |
+	workflow := self workflow.
+	workflow createVersion.
+	self store: (self callerOf: workflow) at: #caller.
+	self commitAndReload.
+
+	workflow := (self nodeNamed: 'call' in: (self fetch: #caller)) subFlow.
+	workflow draft workflow draftChanged.
+	workflow draft workflow createVersion.
+	self commitAndReload.
+
+	instance := (self fetch: #caller) newInstance.
+	instance executeWith: 1.
+	self assert: instance state equals: #done.
+	child := instance subFlowInstances first flow.
+	workflow := (self nodeNamed: 'call' in: (self fetch: #caller)) subFlow.
+	self assert: child number equals: 2.
+	self assert: (child isIdenticalTo: workflow currentVersion).
+	self assert: (workflow draft workflow isIdenticalTo: workflow)
+]
+
+{ #category : 'tests' }
 FBSoilWorkflowTest >> testAVersionSharesNoNodeOrTransitionWithTheDraftAfterReload [
 
 	| workflow draftIds firstIds secondIds |
@@ -175,9 +200,8 @@ FBSoilWorkflowTest >> testAnInstanceStaysOnItsVersionAfterReload [
 
 { #category : 'tests' }
 FBSoilWorkflowTest >> testBackReferencesReachAWorkflowThatAnotherObjectHolds [
-	"a real gap, marked as the failure it is: FBWorkflow is no cluster root. A workflow that is not itself a value of a persistent dictionary, here held by an array, is embedded in the record of the array, and every flow that refers back to it embeds a copy of it of its own. After loading, a version and the draft name a workflow that is not the one the holder has, and the copies do not learn of later versions. Whether FBWorkflow becomes a cluster root, or whoever holds one has to make sure of it, is a design decision and not part of this test"
+	"a workflow held by another object, here an array, has a record of its own: after loading, the draft and the versions name the very workflow the holder has"
 
-	<expectedFailure>
 	| workflow |
 	workflow := self workflow.
 	workflow createVersion.
