@@ -5,7 +5,8 @@ Class {
 		'name',
 		'start',
 		'nodesMap',
-		'workflow'
+		'workflow',
+		'version'
 	],
 	#classInstVars : [
 		'activationClass',
@@ -521,8 +522,20 @@ FBFlow >> validateAsSubFlow [
 ]
 
 { #category : 'accessing' }
+FBFlow >> version [
+	"the FBFlowVersion whose flow I am, or nil: a draft, like any flow outside a workflow, has none"
+
+	^ version
+]
+
+{ #category : 'accessing' }
+FBFlow >> version: aFBFlowVersion [
+	version := aFBFlowVersion
+]
+
+{ #category : 'accessing' }
 FBFlow >> workflow [
-	"the FBWorkflow I am the draft or a version of, or nil"
+	"the FBWorkflow I am the draft of or a version flow of, or nil"
 
 	^ workflow
 ]

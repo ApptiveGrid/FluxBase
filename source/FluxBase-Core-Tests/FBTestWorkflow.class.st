@@ -1,5 +1,5 @@
 "
-A workflow that counts how often it is asked to discard test instances and whose switch #createsVersionOnDemand can be set.
+A workflow whose draft is an FBTestFlow, that counts how often it is asked to discard test instances and whose switch #createsVersionOnDemand can be set.
 "
 Class {
 	#name : 'FBTestWorkflow',
@@ -30,4 +30,9 @@ FBTestWorkflow >> discardCount [
 { #category : 'testing' }
 FBTestWorkflow >> discardTestInstance [
 	discardCount := self discardCount + 1
+]
+
+{ #category : 'initialization' }
+FBTestWorkflow >> newDraft [
+	^ FBTestFlow new
 ]

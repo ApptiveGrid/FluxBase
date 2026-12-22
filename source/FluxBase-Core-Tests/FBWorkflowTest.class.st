@@ -1,5 +1,5 @@
 "
-Tests for FBWorkflow and FBVersionedFlow: versions are copies of the draft with a number and a predecessor, instances stay on the version they were started on, the draft can be discarded, a sub flow call of a workflow runs its current version, and a workflow stored without the state of a workflow still works.
+Tests for FBWorkflow and FBFlowVersion: a version has a number, a predecessor and a flow that is a copy of the draft, instances stay on the version they were started on, the draft can be discarded, a sub flow call of a workflow runs its current version, and a workflow stored without the state of a workflow still works.
 "
 Class {
 	#name : 'FBWorkflowTest',
@@ -74,11 +74,11 @@ FBWorkflowTest >> testASubFlowCallOfAWorkflowRunsItsCurrentVersion [
 	workflow := self workflow.
 	caller := self callerOf: workflow.
 	workflow createVersion.
-	self assert: ((self childFlowOfACallIn: caller) isIdenticalTo: workflow currentVersion).
+	self assert: ((self childFlowOfACallIn: caller) isIdenticalTo: workflow currentVersion flow).
 	workflow draftChanged.
 	workflow createVersion.
 	self assert: workflow currentVersion number equals: 2.
-	self assert: ((self childFlowOfACallIn: caller) isIdenticalTo: workflow currentVersion)
+	self assert: ((self childFlowOfACallIn: caller) isIdenticalTo: workflow currentVersion flow)
 ]
 
 { #category : 'tests' }
@@ -97,6 +97,7 @@ FBWorkflowTest >> testATestInstanceRunsOnTheDraft [
 	workflow := self workflow.
 	instance := workflow newTestInstance.
 	self assert: (instance flow isIdenticalTo: workflow draft).
+	self assert: instance flow version isNil.
 	instance executeWith: 1.
 	self assert: instance state equals: #done.
 	self assert: workflow currentVersion isNil
@@ -104,14 +105,21 @@ FBWorkflowTest >> testATestInstanceRunsOnTheDraft [
 
 { #category : 'tests' }
 FBWorkflowTest >> testAVersionCanBeMadeAfterTheStartOfTheDraftWasRemoved [
-	| workflow version |
+	"the version has a start node, so reading it later writes nothing"
+
+	| workflow version start draftStart |
 	workflow := self workflow.
 	workflow draft removeNode: workflow draft start.
 	workflow draftChanged.
 	version := workflow createVersion.
-	self assert: version copies: workflow draft.
-	"the variable and not #start, which would make a new start node"
-	self assert: (version instVarNamed: #start) isNil
+	self deny: workflow hasUnversionedChanges.
+	"the variables and not #start, which would make a new start node"
+	draftStart := workflow draft instVarNamed: #start.
+	start := version flow instVarNamed: #start.
+	self assert: start isNotNil.
+	self assert: start id equals: draftStart id.
+	self deny: (start isIdenticalTo: draftStart).
+	self assert: version flow copies: workflow draft
 ]
 
 { #category : 'tests' }
@@ -122,37 +130,17 @@ FBWorkflowTest >> testAVersionIsACopyThatLaterEditsDoNotReach [
 	(draft nodeWithName: 'task') propertyAt: #note put: 'before'.
 	version := workflow createVersion.
 	self assert: (workflow draft isIdenticalTo: draft).
-	self assert: version class identicalTo: FBVersionedFlow.
-	self assert: version copies: draft.
-	wiring := self wiringOf: version.
+	self assert: version class identicalTo: FBFlowVersion.
+	self assert: version flow copies: draft.
+	wiring := self wiringOf: version flow.
 	task := draft nodeWithName: 'task'.
 	task propertyAt: #note put: 'after'.
 	added := task addOutgoingNode: (FBTask named: 'added').
 	added --> (draft nodes detect: [ :each | each isKindOf: FBEndEvent ]).
 	workflow draftChanged.
-	self assert: (self wiringOf: version) equals: wiring.
-	self assert: ((version nodeWithId: task id) propertyAt: #note) equals: 'before'.
-	self assert: (version nodeWithId: added id ifAbsent: [ nil ]) isNil
-]
-
-{ #category : 'tests' }
-FBWorkflowTest >> testAVersionUsesTheActivationClassOfItsWorkflow [
-	| workflow instance |
-	workflow := self workflow.
-	workflow draft: (workflow draft copyGraphInto: FBTestFlow new).
-	[
-	FBTestFlow activationClass: FBTestActivation.
-	workflow createVersion.
-	instance := workflow newInstance.
-	instance executeWith: 1.
-	self assert: workflow currentVersion activationClass identicalTo: FBTestActivation.
-	self assert: (instance activations allSatisfy: [ :each | each class == FBTestActivation ]) ]
-		ensure: [ FBTestFlow activationClass: nil ]
-]
-
-{ #category : 'tests' }
-FBWorkflowTest >> testAVersionWithoutAWorkflowUsesItsOwnActivationClass [
-	self assert: FBVersionedFlow new activationClass identicalTo: FBVersionedFlow activationClass
+	self assert: (self wiringOf: version flow) equals: wiring.
+	self assert: ((version flow nodeWithId: task id) propertyAt: #note) equals: 'before'.
+	self assert: (version flow nodeWithId: added id ifAbsent: [ nil ]) isNil
 ]
 
 { #category : 'tests' }
@@ -176,7 +164,7 @@ FBWorkflowTest >> testAnInstanceStaysOnItsVersion [
 	workflow := self waitingWorkflow.
 	first := workflow createVersion.
 	waiting := workflow newInstance.
-	self assert: (waiting flow isIdenticalTo: first).
+	self assert: (waiting flow isIdenticalTo: first flow).
 	waiting executeWith: 2.
 	self assert: waiting state equals: #waiting.
 	wait := workflow draft nodes detect: [ :each | each isKindOf: FBPluggableWait ].
@@ -184,13 +172,15 @@ FBWorkflowTest >> testAnInstanceStaysOnItsVersion [
 	workflow draftChanged.
 	second := workflow createVersion.
 	running := workflow newInstance.
-	self assert: (running flow isIdenticalTo: second).
-	self assert: (waiting flow isIdenticalTo: first).
-	waiting resumeWaitingAt: (first nodeWithId: wait id) with: 1.
+	self assert: (running flow isIdenticalTo: second flow).
+	self assert: (waiting flow isIdenticalTo: first flow).
+	self assert: waiting flow version number equals: 1.
+	self assert: running flow version number equals: 2.
+	waiting resumeWaitingAt: (first flow nodeWithId: wait id) with: 1.
 	waiting execute.
 	self assert: waiting state equals: #done.
 	self assert: (waiting activations allSatisfy: [ :each |
-			 (first nodeWithId: each node id) isIdenticalTo: each node ])
+			 (first flow nodeWithId: each node id) isIdenticalTo: each node ])
 ]
 
 { #category : 'tests' }
@@ -206,8 +196,9 @@ FBWorkflowTest >> testDiscardingTheDraftGoesBackToTheCurrentVersion [
 	workflow discardDraft.
 	self assert: (workflow draft isIdenticalTo: draft).
 	self assert: draft workflow identicalTo: workflow.
-	self assert: draft copies: version.
-	self assert: (draft start isIdenticalTo: (draft nodeWithId: version start id)).
+	self assert: draft version isNil.
+	self assert: draft copies: version flow.
+	self assert: (draft start isIdenticalTo: (draft nodeWithId: version flow start id)).
 	self deny: workflow hasUnversionedChanges.
 	self assert: workflow discardCount equals: 2.
 	self assert: (workflow currentVersion isIdenticalTo: version)
@@ -248,11 +239,11 @@ FBWorkflowTest >> testOnDemandAVersionIsMadeWhenTheDraftHasChanged [
 	| workflow first second |
 	workflow := self workflow.
 	workflow createsVersionOnDemand: true.
-	first := workflow newInstance flow.
+	first := workflow newInstance flow version.
 	self assert: first number equals: 1.
-	self assert: (workflow newInstance flow isIdenticalTo: first).
+	self assert: (workflow newInstance flow isIdenticalTo: first flow).
 	workflow draftChanged.
-	second := workflow newInstance flow.
+	second := workflow newInstance flow version.
 	self assert: second number equals: 2.
 	self assert: (second previous isIdenticalTo: first).
 	self assert: (workflow currentVersion isIdenticalTo: second)
@@ -265,6 +256,24 @@ FBWorkflowTest >> testRemoveAllNodes [
 	flow removeAllNodes.
 	self assert: flow nodes isEmpty.
 	self assert: (flow instVarNamed: #start) isNil
+]
+
+{ #category : 'tests' }
+FBWorkflowTest >> testTheFlowOfAVersionHasTheClassOfTheDraft [
+	"and with the class its activation class"
+
+	| workflow instance |
+	workflow := self workflow.
+	self assert: workflow draft class identicalTo: FBTestFlow.
+	[
+	FBTestFlow activationClass: FBTestActivation.
+	workflow createVersion.
+	self assert: workflow currentVersion flow class identicalTo: FBTestFlow.
+	instance := workflow newInstance.
+	instance executeWith: 1.
+	self assert: instance activations isNotEmpty.
+	self assert: (instance activations allSatisfy: [ :each | each class == FBTestActivation ]) ]
+		ensure: [ FBTestFlow activationClass: nil ]
 ]
 
 { #category : 'tests' }
@@ -285,8 +294,9 @@ FBWorkflowTest >> testVersionsAreNumberedAndChained [
 	self assert: (second previous isIdenticalTo: first).
 	self assert: first createdAt >= before.
 	self assert: second createdAt >= first createdAt.
-	self assert: first workflow identicalTo: workflow.
-	self assert: second workflow identicalTo: workflow
+	{ first. second } do: [ :each |
+		self assert: (each flow version isIdenticalTo: each).
+		self assert: each flow workflow identicalTo: workflow ]
 ]
 
 { #category : 'private' }
