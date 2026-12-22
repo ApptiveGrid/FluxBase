@@ -304,7 +304,9 @@ FBFlow >> addNode: aFBNode [
 
 { #category : 'removing' }
 FBFlow >> basicRemoveNode: aNode [ 
-	nodesMap removeKey: aNode id
+	nodesMap removeKey: aNode id.
+	"the variable and not #start, which would make a new start node"
+	(aNode isIdenticalTo: start) ifTrue: [ start := nil ]
 ]
 
 { #category : 'converting' }

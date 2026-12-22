@@ -54,3 +54,10 @@ FBVersionedFlow >> previous [
 FBVersionedFlow >> previous: aFBVersionedFlow [
 	previous := aFBVersionedFlow
 ]
+
+{ #category : 'accessing' }
+FBVersionedFlow >> start [
+	"I am not edited, so unlike a draft I make no start node when I am read: nil if my draft had none"
+
+	^ start
+]

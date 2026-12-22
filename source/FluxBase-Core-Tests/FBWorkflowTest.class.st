@@ -103,6 +103,17 @@ FBWorkflowTest >> testATestInstanceRunsOnTheDraft [
 ]
 
 { #category : 'tests' }
+FBWorkflowTest >> testAVersionCanBeMadeAfterTheStartOfTheDraftWasRemoved [
+	| workflow version |
+	workflow := self workflow.
+	workflow draft removeNode: workflow draft start.
+	workflow draftChanged.
+	version := workflow createVersion.
+	self assert: version copies: workflow draft.
+	self assert: version start isNil
+]
+
+{ #category : 'tests' }
 FBWorkflowTest >> testAVersionIsACopyThatLaterEditsDoNotReach [
 	| workflow draft version wiring task added |
 	workflow := self workflow.
@@ -121,6 +132,15 @@ FBWorkflowTest >> testAVersionIsACopyThatLaterEditsDoNotReach [
 	self assert: (self wiringOf: version) equals: wiring.
 	self assert: ((version nodeWithId: task id) propertyAt: #note) equals: 'before'.
 	self assert: (version nodeWithId: added id ifAbsent: [ nil ]) isNil
+]
+
+{ #category : 'tests' }
+FBWorkflowTest >> testAVersionOfAnEmptyDraftGetsNoStartByReading [
+	| version |
+	version := FBWorkflow new createVersion.
+	2 timesRepeat: [
+		self assert: version start isNil.
+		self assert: version nodes isEmpty ]
 ]
 
 { #category : 'tests' }
@@ -199,6 +219,23 @@ FBWorkflowTest >> testDiscardingTheDraftGoesBackToTheCurrentVersion [
 	self deny: workflow hasUnversionedChanges.
 	self assert: workflow discardCount equals: 2.
 	self assert: (workflow currentVersion isIdenticalTo: version)
+]
+
+{ #category : 'tests' }
+FBWorkflowTest >> testDiscardingTheDraftToAVersionWithoutAStart [
+	| workflow version start |
+	workflow := FBWorkflow new.
+	version := workflow createVersion.
+	workflow draft start addOutgoingNode: (FBTask named: 'task').
+	workflow draftChanged.
+	"reading the start of the version must not give the draft one"
+	self assert: version start isNil.
+	workflow discardDraft.
+	self assert: (workflow draft instVarNamed: #start) isNil.
+	self assert: workflow draft nodes isEmpty.
+	start := workflow draft start.
+	self assert: (workflow draft nodeWithId: start id) identicalTo: start.
+	self assert: version nodes isEmpty
 ]
 
 { #category : 'tests' }
