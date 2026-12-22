@@ -66,10 +66,26 @@ FBProperties >> keysAndValuesDo: aBlock [
 	dictionary keysAndValuesDo: aBlock 
 ]
 
+{ #category : 'copying' }
+FBProperties >> postCopy [
+	"A copy has its own keys and values, in the same order; the value objects and the schema are shared"
+
+	super postCopy.
+	dictionary := dictionary copy
+]
+
 { #category : 'printing' }
 FBProperties >> printOn: aStream [ 
 	aStream << 'properties: '.
 	dictionary printOn: aStream
+]
+
+{ #category : 'copying' }
+FBProperties >> replaceValues: aBlock [
+	"Replace every value by what aBlock answers for its key and itself. Unlike #at:put: this does not read the new value through the schema: it is a stored value already, not an input"
+
+	dictionary keys do: [ :key |
+		dictionary at: key put: (aBlock value: key value: (dictionary at: key)) ]
 ]
 
 { #category : 'accessing' }

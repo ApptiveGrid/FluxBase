@@ -165,6 +165,13 @@ FBNode >> convertTo: aClass [
 	^ newNode
 ]
 
+{ #category : 'copying' }
+FBNode >> copyOfPropertyValue: aValue at: aKey [
+	"hook: what a copy of me holds as the value of its property aKey, which in me is aValue. Sent to the copy by #postCopy. By default the value is shared; override to copy a value the node owns, and keep sharing what is a resource the node only refers to"
+
+	^ aValue
+]
+
 { #category : 'accessing' }
 FBNode >> defaultBehaviorClass [
 	self subclassResponsibility
@@ -340,6 +347,19 @@ FBNode >> isExternallyResumable [
 	in one case and a node in the other"
 
 	^ false
+]
+
+{ #category : 'copying' }
+FBNode >> postCopy [
+	"A copy of me keeps my id and is detached: it belongs to no flow and has no transitions (FBFlow>>copyGraphInto: connects the copies). Its properties are its own, their values are what #copyOfPropertyValue:at: answers. Everything else is shared with me."
+
+	super postCopy.
+	flow := nil.
+	incoming := incoming copyEmpty.
+	outgoing := outgoing copyEmpty.
+	properties ifNotNil: [
+		properties := properties copy.
+		properties replaceValues: [ :key :value | self copyOfPropertyValue: value at: key ] ]
 ]
 
 { #category : 'printing' }
