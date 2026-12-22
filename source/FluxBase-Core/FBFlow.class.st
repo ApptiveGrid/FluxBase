@@ -4,7 +4,8 @@ Class {
 	#instVars : [
 		'name',
 		'start',
-		'nodesMap'
+		'nodesMap',
+		'workflow'
 	],
 	#classInstVars : [
 		'activationClass',
@@ -414,6 +415,13 @@ FBFlow >> newInstance [
 		flow: self
 ]
 
+{ #category : 'instance creation' }
+FBFlow >> newSubFlowInstance [
+	"Answer the instance a sub flow call runs (FBSubFlowBehavior>>execute). A workflow answers one too, see FBWorkflow>>newSubFlowInstance"
+
+	^ self newInstance
+]
+
 { #category : 'as yet unclassified' }
 FBFlow >> nodeWithId: aString [ 
 	^ self 
@@ -438,6 +446,14 @@ FBFlow >> nodeWithName: aString [
 { #category : 'accessing' }
 FBFlow >> nodes [
 	^ nodesMap values
+]
+
+{ #category : 'removing' }
+FBFlow >> removeAllNodes [
+	"Leave me without nodes and without a start node. The removed nodes stay attached to each other, they are dropped as a whole."
+
+	nodesMap := OrderedDictionary new.
+	start := nil
 ]
 
 { #category : 'removing' }
@@ -492,4 +508,24 @@ FBFlow >> validate [
 			ifTrue: [ FBGatewayMissingBranches signal: 'split gateway ''', node name asString, ''' needs at least 2 outgoing transitions' ].
 		((node isKindOf: FBMergeGateway) and: [ node incoming size < 2 ])
 			ifTrue: [ FBGatewayMissingBranches signal: 'merge gateway ''', node name asString, ''' needs at least 2 incoming transitions' ] ]
+]
+
+{ #category : 'validating' }
+FBFlow >> validateAsSubFlow [
+	"A sub flow call takes the value of the end node as its result, so there must be exactly one."
+
+	self endNodes size = 1
+		ifFalse: [ FBSubFlowInvalidTarget signal: 'sub flow must have exactly one end node, got ', self endNodes size printString ]
+]
+
+{ #category : 'accessing' }
+FBFlow >> workflow [
+	"the FBWorkflow I am the draft or a version of, or nil"
+
+	^ workflow
+]
+
+{ #category : 'accessing' }
+FBFlow >> workflow: aFBWorkflow [
+	workflow := aFBWorkflow
 ]
