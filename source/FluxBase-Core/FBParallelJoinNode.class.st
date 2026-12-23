@@ -12,6 +12,13 @@ FBParallelJoinNode class >> isAbstract [
 	^ true
 ]
 
+{ #category : 'testing' }
+FBParallelJoinNode >> allowsRewind [
+	"I close the iterations of a parallel node"
+
+	^ false
+]
+
 { #category : 'as yet unclassified' }
 FBParallelJoinNode >> defaultBehaviorClass [
 	^ FBParallelJoinNodeBehavior

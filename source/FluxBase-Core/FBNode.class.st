@@ -558,6 +558,14 @@ FBNode >> opensCallScope [
 	^ false
 ]
 
+{ #category : 'testing' }
+FBNode >> allowsRewind [
+	"hook: can FBFlowInstance>>rewindTo: forget an activation of mine by removing it?
+	Not where the run keeps more about me than the activation"
+
+	^ true
+]
+
 { #category : 'cancelling' }
 FBNode >> strandWithdrawn: aToken [
 	"the strand parked on me was taken back. Nothing to unmark here: a node parks its own

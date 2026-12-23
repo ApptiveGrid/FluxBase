@@ -435,6 +435,20 @@ FBBaseExecutor >> hasTokenIn: aScope [
 ]
 
 { #category : 'cancelling' }
+FBBaseExecutor >> tokensSatisfying: aBlock [
+	"the tokens in my bookkeeping aBlock accepts, queued or parked, left where they are -
+	what #withdrawTokensSatisfying: would take"
+
+	| found |
+	found := OrderedCollection new.
+	pending do: [ :each |
+		(each token notNil and: [ aBlock value: each token ]) ifTrue: [ found add: each token ] ].
+	suspendedTokens ifNotNil: [
+		suspendedTokens values do: [ :tokens | found addAll: (tokens select: aBlock) ] ].
+	^ found
+]
+
+{ #category : 'cancelling' }
 FBBaseExecutor >> withdrawTokensSatisfying: aBlock [
 	"take every strand whose token aBlock accepts out of my bookkeeping, and answer the
 	tokens taken: work items off #pending, and tokens off the queues in #suspendedTokens
