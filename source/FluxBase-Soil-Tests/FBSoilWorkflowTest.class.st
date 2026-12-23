@@ -414,6 +414,26 @@ FBSoilWorkflowTest >> testVersionsAndTheirReferencesSurviveReload [
 	self assert: (workflow draft workflow isIdenticalTo: workflow)
 ]
 
+{ #category : 'tests' }
+FBSoilWorkflowTest >> testWithoutHistoryTheFormerVersionIsNotReachableAfterReload [
+
+	| workflow current |
+	workflow := self workflow.
+	workflow keepsVersionHistory: false.
+	workflow createVersion.
+	self store: workflow at: #workflow.
+	self commitAndReload.
+
+	workflow := self fetch: #workflow.
+	workflow draftChanged.
+	workflow createVersion.
+	self commitAndReload.
+
+	current := (self fetch: #workflow) currentVersion.
+	self assert: current number equals: 2.
+	self assert: current previous isNil
+]
+
 { #category : 'private' }
 FBSoilWorkflowTest >> waitingWorkflow [
 	"a workflow whose draft is start -> wait -> task -> end, without a version"
