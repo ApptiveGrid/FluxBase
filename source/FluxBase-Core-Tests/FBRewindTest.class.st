@@ -35,6 +35,19 @@ FBRewindTest >> assertFinished: anInstance [
 ]
 
 { #category : 'private' }
+FBRewindTest >> assertNothingNested: anInstance [
+	"the root executor is the only one"
+
+	self assert: anInstance executors size equals: 1.
+	self assert: anInstance isRootExecutor
+]
+
+{ #category : 'private' }
+FBRewindTest >> assertRanAgain: aCollection in: runs times: anArray [
+	self assert: (aCollection collect: [ :each | runs at: each ifAbsent: [ 0 ] ]) asArray equals: anArray
+]
+
+{ #category : 'private' }
 FBRewindTest >> assertRefusesToRewind: anInstance to: anActivation [
 	"refused, and nothing moved"
 
@@ -46,6 +59,86 @@ FBRewindTest >> assertRefusesToRewind: anInstance to: anActivation [
 		do: [ :error | refused := true ].
 	self assert: refused.
 	self assert: (self snapshotOf: anInstance) equals: before
+]
+
+{ #category : 'private' }
+FBRewindTest >> assertRewindingAnOpenCallTo: aName ran: anArray [
+	| runs instance child address |
+	runs := Dictionary new.
+	instance := (self waitingCall: runs) newInstance.
+	instance executeWith: 'x'.
+	self assert: instance state equals: #waiting.
+	self assert: instance executors size equals: 2.
+	child := instance subFlowInstances first.
+	address := instance openWaitingEntries first.
+
+	instance rewindTo: (aName = 'i'
+			 ifTrue: [ self activationOf: 'i' in: child ]
+			 ifFalse: [ self activationOf: aName in: instance ]).
+
+	self assertNothingNested: instance.
+	self assert: instance subFlowInstances isEmpty.
+	self assert: instance suspended isEmpty.
+	self assert: instance openWaitingEntries isEmpty.
+	self assert: instance pending size equals: 1.
+	self deny: (instance signal: address correlationId with: 'late').
+	self deny: instance hasErrors.
+	self deny: (instance events anySatisfy: [ :each | each isKindOf: FBNodeActivationCancelled ]).
+	instance execute.
+	self assert: instance state equals: #waiting.
+	self assert: instance suspended size equals: 1.
+	self assert: instance subFlowInstances size equals: 1.
+	self deny: instance subFlowInstances first identicalTo: child.
+	self signal: instance with: 'W'.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'i' 'after' ) in: runs times: anArray.
+	self assert: (runs at: 'received') last equals: 'W'
+]
+
+{ #category : 'private' }
+FBRewindTest >> assertRewindingAnOpenLoopTo: aName [
+	"the loop waits in its first iteration, held there by the called flow; it was made to
+	wait in the second one, too"
+
+	| runs instance address oldChildren |
+	runs := Dictionary new.
+	instance := (self waitingLoop: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	self signal: instance with: 'first'.
+	self assert: instance state equals: #waiting.
+	self assertRanAgain: #( 'a' 'b1' ) in: runs times: #( 1 2 ).
+	address := instance openWaitingEntries first.
+	oldChildren := instance subFlowInstances asArray.
+	self assert: oldChildren size equals: 2.
+
+	instance rewindTo: (aName = 'wait'
+			 ifTrue: [ self activationOf: 'wait' in: oldChildren last ]
+			 ifFalse: [ self activationOf: aName in: instance ]).
+
+	self assertNothingNested: instance.
+	self assert: instance subFlowInstances isEmpty.
+	self assert: instance suspended isEmpty.
+	self assert: instance openWaitingEntries isEmpty.
+	self assert: instance pending size equals: 1.
+	self assert: (self joinStatesOf: instance) isEmpty.
+	self assert: instance state equals: #running.
+	self deny: (instance signal: address correlationId with: 'late').
+	self deny: (instance events anySatisfy: [ :each | each isKindOf: FBNodeActivationCancelled ]).
+	self deny: instance hasErrors.
+	instance execute.
+	self assert: instance state equals: #waiting.
+	self assert: instance suspended size equals: 1.
+	self assert: instance openWaitingEntries size equals: 1.
+	self assert: instance subFlowInstances size equals: 1.
+	self deny: instance openWaitingEntries first correlationId equals: address correlationId.
+	self assert: (runs at: 'b1') equals: 3.
+	self signalAll: instance with: 'W'.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assert: instance subFlowInstances size equals: 3.
+	self assertRanAgain: #( 'b1' 'after' ) in: runs times: #( 5 1 ).
+	self assert: (self results: runs) equals: #( 'W' 'W' 'W' )
 ]
 
 { #category : 'private' }
@@ -70,6 +163,19 @@ FBRewindTest >> assertRewindingTheArrival: aSymbol [
 	self assert: (self received: runs) equals: #( 'x a1 l11 l21' 'x a1 r1' ).
 	self assert: (self activationsOf: 'join' in: instance) size equals: 2.
 	self assert: (self activationsOf: 'after' in: instance) size equals: 1
+]
+
+{ #category : 'private' }
+FBRewindTest >> callFlow: aFlow after: runs [
+	"start -> 'a' -> a call 'call' of aFlow -> 'after' -> end"
+
+	| start call |
+	start := FBStartEvent new.
+	call := (start addOutgoingNode: (self pass: 'a' into: runs)) addOutgoingNode: FBSubFlowNode new.
+	call name: 'call'.
+	call subFlow: aFlow.
+	call addOutgoingNode: (self join: (FBSimpleMerge named: 'merge') after: runs).
+	^ FBFlow new start: start
 ]
 
 { #category : 'private' }
@@ -141,8 +247,52 @@ FBRewindTest >> joinStatesOf: anInstance [
 ]
 
 { #category : 'private' }
+FBRewindTest >> loopBesideAStep: runs [
+	"'a' -> AND split -> 'l' beside a loop that waits -> AND join -> 'after'"
+
+	| start split join |
+	start := FBStartEvent new.
+	split := (start addOutgoingNode: (self pass: 'a' into: runs)) addOutgoingNode: (FBAndSplit named: 'split').
+	join := self join: (FBAndJoin named: 'join') after: runs.
+	(split addOutgoingNode: (self pass: 'l' into: runs)) --> join.
+	(((split addOutgoingNode: (FBParallelNode named: 'fork')) addOutgoingNode: (self waitNamed: 'wait'))
+		 addOutgoingNode: (FBParallelJoinNode named: 'scope join')) --> join.
+	^ FBFlow new start: start
+]
+
+{ #category : 'private' }
+FBRewindTest >> loopOver: aBlock after: runs [
+	"start -> 'a' -> parallel 'fork' -> the body aBlock builds behind the fork, answering
+	its last node -> 'scope join' -> 'after' -> end"
+
+	| start fork |
+	start := FBStartEvent new.
+	fork := (start addOutgoingNode: (self pass: 'a' into: runs)) addOutgoingNode: (FBParallelNode named: 'fork').
+	(aBlock value: fork) addOutgoingNode: (self join: (FBParallelJoinNode named: 'scope join') after: runs).
+	^ FBFlow new start: start
+]
+
+{ #category : 'private' }
 FBRewindTest >> nodeNamed: aString in: anInstance [
 	^ anInstance flow nodes detect: [ :each | each name = aString ]
+]
+
+{ #category : 'private' }
+FBRewindTest >> pass: aName into: runs [
+	"a task that counts its runs and passes its input on"
+
+	^ (FBPluggableTask named: aName) block: [ :act |
+		  runs at: aName put: (runs at: aName ifAbsent: [ 0 ]) + 1.
+		  act value: act argument ]
+]
+
+{ #category : 'private' }
+FBRewindTest >> plainLoop: runs [
+	"'b1' -> 'b2' in the body of the loop"
+
+	^ self
+		  loopOver: [ :fork | (fork addOutgoingNode: (self step: 'b1' into: runs)) addOutgoingNode: (self step: 'b2' into: runs) ]
+		  after: runs
 ]
 
 { #category : 'private' }
@@ -153,9 +303,23 @@ FBRewindTest >> received: runs [
 ]
 
 { #category : 'private' }
+FBRewindTest >> results: runs [
+	"what the step behind the loop got the last time"
+
+	^ (runs at: 'received') last asArray
+]
+
+{ #category : 'private' }
 FBRewindTest >> signal: anInstance with: aValue [
 	self assert: (anInstance signal: anInstance openWaitingEntries first correlationId with: aValue).
 	anInstance execute
+]
+
+{ #category : 'private' }
+FBRewindTest >> signalAll: anInstance with: aValue [
+	"answer every wait, one after the other, until none is left"
+
+	[ anInstance openWaitingEntries isEmpty ] whileFalse: [ self signal: anInstance with: aValue ]
 ]
 
 { #category : 'private' }
@@ -220,6 +384,22 @@ FBRewindTest >> testRefusesAForgottenActivationAndACancelledInstance [
 ]
 
 { #category : 'tests' }
+FBRewindTest >> testRefusesASubFlowInstanceAndAForeignActivation [
+	| runs instance child |
+	runs := Dictionary new.
+	instance := (self callFlow: (self flowOf: { self step: 'i' into: runs }) after: runs) newInstance.
+	instance executeWith: 'x'.
+	child := instance subFlowInstances first.
+
+	self assertRefusesToRewind: child to: (self activationOf: 'i' in: child).
+	self
+		assertRefusesToRewind: instance
+		to: (self activationOf: 'a' in: ((self flowOf: { self pass: 'a' into: runs }) newInstance
+					 executeWith: 'y';
+					 yourself))
+]
+
+{ #category : 'tests' }
 FBRewindTest >> testRefusesToRewindACancelledBranchButNotTheOtherOne [
 	"the pass counts the cancelled branch as never coming, a step of it run again would
 	not be waited for"
@@ -246,43 +426,24 @@ FBRewindTest >> testRefusesToRewindACancelledBranchButNotTheOtherOne [
 ]
 
 { #category : 'tests' }
-FBRewindTest >> testRefusesToRewindASubFlow [
-	"neither the caller across the call nor the called instance itself"
+FBRewindTest >> testRefusesToRewindALoopHoldingAnotherBranchsWork [
+	"a wait beside the loop is resumed while the loop is open: what follows it is queued
+	inside the loop and would be lost with it"
 
-	| child start call instance |
-	child := self flowOf: { self countingTask: 'inner' into: Dictionary new }.
+	| runs start split join instance entry |
+	runs := Dictionary new.
 	start := FBStartEvent new.
-	call := start addOutgoingNode: FBSubFlowNode new.
-	call name: 'call'.
-	call subFlow: child.
-	call addOutgoingNode: FBEndEvent new.
+	split := start addOutgoingNode: (FBAndSplit named: 'split').
+	join := self join: (FBAndJoin named: 'join') after: runs.
+	(split addOutgoingNode: (self waitNamed: 'beside')) --> join.
+	(((split addOutgoingNode: (FBParallelNode named: 'fork')) addOutgoingNode: (self waitNamed: 'inside'))
+		 addOutgoingNode: (FBParallelJoinNode named: 'scope join')) --> join.
 	instance := (FBFlow new start: start) newInstance.
-	instance executeWith: 1.
-	self assert: instance state equals: #done.
+	instance executeWith: #( 1 ).
+	entry := instance openWaitingEntries detect: [ :each | each token node name = 'beside' ].
+	self assert: (instance signal: entry correlationId with: 'w').
 
-	self assertRefusesToRewind: instance to: (self activationOf: 'call' in: instance).
-	self assertRefusesToRewind: instance to: (instance activationOfNode: instance start).
-	self
-		assertRefusesToRewind: instance subFlowInstances first
-		to: (self activationOf: 'inner' in: instance subFlowInstances first)
-]
-
-{ #category : 'tests' }
-FBRewindTest >> testRefusesToRewindAcrossAParallelNode [
-	| start fork instance |
-	start := FBStartEvent new.
-	fork := (start addOutgoingNode: (self countingTask: 'a' into: Dictionary new))
-		        addOutgoingNode: (FBParallelNode named: 'fork').
-	((fork addOutgoingNode: ((FBPluggableTask named: 'body') block: [ :act | act value: act argument ]))
-		 addOutgoingNode: (FBParallelJoinNode named: 'scope join'))
-		addOutgoingNode: FBEndEvent new.
-	instance := (FBFlow new start: start) newInstance.
-	instance initialValue: 0.
-	instance executeWith: #( 1 2 ).
-	self assert: instance state equals: #done.
-
-	self assertRefusesToRewind: instance to: (self activationOf: 'fork' in: instance).
-	self assertRefusesToRewind: instance to: (instance activationOfNode: instance start)
+	self assertRefusesToRewind: instance to: (self activationOf: 'inside' in: instance)
 ]
 
 { #category : 'tests' }
@@ -291,6 +452,26 @@ FBRewindTest >> testRefusesToRewindTheLoserOfADeferredChoice [
 	instance := self decidedChoice: Dictionary new.
 
 	self assertRefusesToRewind: instance to: (self activationOf: 'second' in: instance)
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingABranchLeavesTheOpenLoopOfTheOtherOne [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self loopBesideAStep: runs) newInstance.
+	instance executeWith: #( 1 2 ).
+	self assert: instance executors size equals: 2.
+
+	instance rewindTo: (self activationOf: 'l' in: instance).
+
+	self assert: instance executors size equals: 2.
+	self assert: instance suspended size equals: 2.
+	instance execute.
+	self signalAll: instance with: 'W'.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'l' 'after' ) in: runs times: #( 1 2 1 )
 ]
 
 { #category : 'tests' }
@@ -389,6 +570,89 @@ FBRewindTest >> testRewindingABranchWhileTheOtherStillWaits [
 ]
 
 { #category : 'tests' }
+FBRewindTest >> testRewindingACallCancelledBeforeItsFirstStepForgetsItsInstance [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self waitingCall: runs) newInstance.
+	instance initialValue: 'x'.
+	[ instance executors size = 1 ] whileTrue: [ instance step ].
+	instance cancelStrand: (self activationOf: 'call' in: instance) token.
+	self assert: instance subFlowInstances size equals: 1.
+
+	instance rewindTo: (self activationOf: 'a' in: instance).
+
+	self assert: instance subFlowInstances isEmpty.
+	self assertNothingNested: instance.
+	instance execute.
+	self signal: instance with: 'W'.
+	self assertFinished: instance.
+	self assert: instance subFlowInstances size equals: 1
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingACallInsideALoop [
+	| runs instance fork child |
+	runs := Dictionary new.
+	instance := (self
+		             loopOver: [ :each |
+			             | call |
+			             call := each addOutgoingNode: FBSubFlowNode new.
+			             call name: 'call'.
+			             call subFlow: (self flowOf: { self step: 'i' into: runs }).
+			             call ]
+		             after: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	self assertFinished: instance.
+	self assert: instance subFlowInstances size equals: 3.
+	fork := self activationOf: 'fork' in: instance.
+	child := instance subFlowInstances second.
+	self assert: (instance rewindTargetFor: (self activationOf: 'i' in: child)) identicalTo: fork.
+
+	instance rewindTo: (self activationOf: 'i' in: child).
+
+	self assert: instance subFlowInstances isEmpty.
+	self assertNothingNested: instance.
+	self assert: instance activations size equals: 2.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assert: instance subFlowInstances size equals: 3.
+	self assertRanAgain: #( 'a' 'i' 'after' ) in: runs times: #( 1 6 2 ).
+	self assert: (self results: runs) size equals: 3
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAFinishedCall [
+	| runs instance call child inner |
+	runs := Dictionary new.
+	instance := (self callFlow: (self flowOf: { self step: 'i' into: runs }) after: runs) newInstance.
+	instance executeWith: 'x'.
+	self assertFinished: instance.
+	call := self activationOf: 'call' in: instance.
+	child := instance subFlowInstances first.
+	inner := self activationOf: 'i' in: child.
+	self assert: (instance rewindTargetFor: inner) identicalTo: call.
+	self assert: (instance rewindTargetFor: (child activationOfNode: child start)) identicalTo: call.
+	self assert: (instance rewindTargetFor: call) identicalTo: call.
+
+	instance rewindTo: inner.
+
+	self assert: inner state equals: #cancelled.
+	self assert: instance subFlowInstances isEmpty.
+	self assertNothingNested: instance.
+	self assert: instance activations size equals: 2.
+	self assert: instance pending size equals: 1.
+	self assertRefusesToRewind: instance to: inner.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assert: instance subFlowInstances size equals: 1.
+	self deny: instance subFlowInstances first identicalTo: child.
+	self assertRanAgain: #( 'a' 'i' 'after' ) in: runs times: #( 1 2 2 ).
+	self assert: (runs at: 'received') last equals: 'x i2'
+]
+
+{ #category : 'tests' }
 FBRewindTest >> testRewindingAFinishedFlowRunsTheStepAndItsSuccessorsAgain [
 	| runs instance taken rewound |
 	runs := Dictionary new.
@@ -421,6 +685,96 @@ FBRewindTest >> testRewindingAFinishedFlowRunsTheStepAndItsSuccessorsAgain [
 	self assert: (runs at: 'c') equals: 2.
 	self assert: (self activationOf: 'b' in: instance) argument equals: 2.
 	self assert: (self activationOf: 'c' in: instance) value equals: 4
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAFinishedLoopRunsAllIterationsAgain [
+	| runs instance body fork taken |
+	runs := Dictionary new.
+	instance := (self plainLoop: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	self assertFinished: instance.
+	body := self activationOf: 'b1' in: instance.
+	fork := self activationOf: 'fork' in: instance.
+	self assert: (instance rewindTargetFor: body) identicalTo: fork.
+	self assert: (instance rewindTargetFor: fork) identicalTo: fork.
+	self assert: (instance rewindTargetFor: (self activationOf: 'scope join' in: instance)) identicalTo: fork.
+
+	taken := instance rewindTo: body.
+
+	self assert: (taken allSatisfy: [ :each | each isCancelled ]).
+	self assert: instance activations size equals: 2.
+	self assert: instance pending size equals: 1.
+	self assert: instance pending first transition target identicalTo: (self nodeNamed: 'fork' in: instance).
+	self assert: instance suspended isEmpty.
+	self assertNothingNested: instance.
+	self assert: (self joinStatesOf: instance) isEmpty.
+	self assert: instance state equals: #running.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'b1' 'b2' 'after' ) in: runs times: #( 1 6 6 2 ).
+	self assert: (self results: runs) size equals: 3.
+	self assert: (self results: runs) first equals: 'x b14 b24'.
+	#( 'a' 'fork' 'b1' 'b2' 'scope join' 'after' ) do: [ :each | self assert: (self activationsOf: each in: instance) size equals: 1 ]
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingALoopWithAllIterationsParkedAtATrigger [
+	"a parked transition does not hold the loop, so all iterations wait at once"
+
+	| runs instance old |
+	runs := Dictionary new.
+	instance := (self
+		             loopOver: [ :fork |
+			             (fork addOutgoingNode: (self step: 'b1' into: runs)) addOutgoingNode:
+					             ((FBTriggerTask named: 'trigger') block: [ :act | act value: act argument ]) ]
+		             after: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	self assert: instance suspended size equals: 3.
+	old := instance openWaitingEntries.
+
+	instance rewindTo: (self activationOf: 'b1' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance suspended isEmpty.
+	old do: [ :each | self deny: (instance signal: each correlationId with: 'late') ].
+	instance execute.
+	self assert: instance suspended size equals: 3.
+	self assert: instance openWaitingEntries size equals: 3.
+	self signalAll: instance with: 'W'.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'b1' 'after' ) in: runs times: #( 6 1 ).
+	self assert: (self results: runs) equals: #( 'W' 'W' 'W' )
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingASplitAndJoinInsideALoop [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self
+		             loopOver: [ :fork |
+			             | split join |
+			             split := fork addOutgoingNode: (FBAndSplit named: 'split').
+			             join := FBAndJoin named: 'join'.
+			             self split: split into: {
+						             { self step: 'l' into: runs }.
+						             { self step: 'r' into: runs } } joining: join.
+			             join addOutgoingNode: (self pass: 'm' into: runs) ]
+		             after: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	self assertFinished: instance.
+
+	instance rewindTo: (self activationOf: 'l' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance activations size equals: 2.
+	self assert: (self joinStatesOf: instance) isEmpty.
+	instance execute.
+	self assertFinished: instance.
+	self assertRanAgain: #( 'a' 'l' 'r' 'm' 'after' ) in: runs times: #( 1 6 6 6 2 ).
+	self assert: (self results: runs) size equals: 3
 ]
 
 { #category : 'tests' }
@@ -530,6 +884,61 @@ FBRewindTest >> testRewindingAnErroredStepClearsTheError [
 ]
 
 { #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenCallFromTheCall [
+	self assertRewindingAnOpenCallTo: 'call' ran: #( 1 2 1 )
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenCallFromTheCalledFlow [
+	self assertRewindingAnOpenCallTo: 'i' ran: #( 1 2 1 )
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenLoopFromAStepOfAnIteration [
+	self assertRewindingAnOpenLoopTo: 'b1'
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenLoopFromTheCalledFlow [
+	self assertRewindingAnOpenLoopTo: 'wait'
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenLoopFromTheFork [
+	self assertRewindingAnOpenLoopTo: 'fork'
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingAnOpenLoopWithAnErroredIteration [
+	| runs broken instance failed |
+	runs := Dictionary new.
+	broken := true.
+	instance := (self
+		             loopOver: [ :fork |
+			             fork addOutgoingNode: ((FBPluggableTask named: 'b1') block: [ :act |
+					              runs at: 'b1' put: (runs at: 'b1' ifAbsent: [ 0 ]) + 1.
+					              (broken and: [ act argument = 'y' ]) ifTrue: [ FBError signal: 'broken' ].
+					              act value: act argument ]) ]
+		             after: runs) newInstance.
+	instance initialValue: #( 'x' 'y' 'z' ).
+	[ instance hasErrors ] whileFalse: [ instance step ].
+	self assert: instance executors size equals: 2.
+	self assert: instance state equals: #error.
+	failed := self activationOf: 'b1' in: instance.
+	broken := false.
+
+	instance rewindTo: failed.
+
+	self deny: instance hasErrors.
+	self assertNothingNested: instance.
+	self assert: instance pending size equals: 1.
+	instance execute.
+	self assertFinished: instance.
+	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 1 5 1 ).
+	self assert: (self results: runs) equals: #( 'x' 'y' 'z' )
+]
+
+{ #category : 'tests' }
 FBRewindTest >> testRewindingBeforeAJoinThatNoSplitOpened [
 	| runs start instance |
 	runs := Dictionary new.
@@ -545,6 +954,28 @@ FBRewindTest >> testRewindingBeforeAJoinThatNoSplitOpened [
 	self assert: (self joinStatesOf: instance) isEmpty.
 	self assert: (runs at: 'a') equals: 2.
 	self assert: (self activationsOf: 'join' in: instance) size equals: 1
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingBeforeASplitClosesTheOpenLoopOfABranch [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self loopBesideAStep: runs) newInstance.
+	instance executeWith: #( 1 2 ).
+
+	instance rewindTo: (self activationOf: 'a' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance suspended isEmpty.
+	self assert: instance openWaitingEntries isEmpty.
+	self assert: (self joinStatesOf: instance) isEmpty.
+	self assert: instance activations size equals: 1.
+	instance execute.
+	self signalAll: instance with: 'W'.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'after' ) in: runs times: #( 2 1 )
 ]
 
 { #category : 'tests' }
@@ -718,6 +1149,61 @@ FBRewindTest >> testRewindingIsRecordedWithoutCancellationEvents [
 	self assert: (instance events detect: [ :each | each isKindOf: FBStrandRewound ]) tokenId equals: token id.
 	self deny: (instance events anySatisfy: [ :each | each isKindOf: FBNodeActivationCancelled ]).
 	self deny: (instance events anySatisfy: [ :each | each isKindOf: FBStrandCancelled ])
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingNestedLoopsRunsTheOuterOneAgain [
+	| runs instance outer |
+	runs := Dictionary new.
+	instance := (self
+		             loopOver: [ :fork |
+			             ((fork addOutgoingNode: (FBParallelNode named: 'inner fork'))
+				              addOutgoingNode: (self step: 'b' into: runs))
+					             addOutgoingNode: (FBParallelJoinNode named: 'inner join') ]
+		             after: runs) newInstance.
+	instance executeWith: #( #( 'x' 'y' ) #( 'z' ) ).
+	self assertFinished: instance.
+	outer := self activationOf: 'fork' in: instance.
+	self assert: (instance rewindTargetFor: (self activationOf: 'b' in: instance)) identicalTo: outer.
+	self assert: (instance rewindTargetFor: (self activationOf: 'inner fork' in: instance)) identicalTo: outer.
+
+	instance rewindTo: (self activationOf: 'b' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance activations size equals: 2.
+	self assert: (self joinStatesOf: instance) isEmpty.
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'b' 'after' ) in: runs times: #( 1 6 2 ).
+	self assert: (self results: runs) size equals: 2
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingNestedOpenLoops [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self
+		             loopOver: [ :fork |
+			             ((fork addOutgoingNode: (FBParallelNode named: 'inner fork'))
+				              addOutgoingNode: (self waitNamed: 'wait'))
+					             addOutgoingNode: (FBParallelJoinNode named: 'inner join') ]
+		             after: runs) newInstance.
+	instance executeWith: #( #( 'x' 'y' ) #( 'z' ) ).
+	self assert: instance state equals: #waiting.
+	self assert: instance executors size > 1.
+
+	instance rewindTo: (self activationOf: 'wait' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance suspended isEmpty.
+	self assert: instance openWaitingEntries isEmpty.
+	instance execute.
+	self assert: instance state equals: #waiting.
+	self signalAll: instance with: 'W'.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assert: (runs at: 'after') equals: 1
 ]
 
 { #category : 'tests' }
@@ -912,6 +1398,59 @@ FBRewindTest >> testRewindingTheWinnerOfADeferredChoice [
 	self assert: (instance events count: [ :each | each isKindOf: FBDeferredChoiceDecided ]) equals: 1
 ]
 
+{ #category : 'tests' }
+FBRewindTest >> testRewindingToTheForkTheStepBeforeItOrTheStepBehindALoop [
+	| runs instance |
+	runs := Dictionary new.
+	instance := (self plainLoop: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+
+	instance rewindTo: (self activationOf: 'fork' in: instance).
+	instance execute.
+	self assertFinished: instance.
+	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 1 6 2 ).
+
+	instance rewindTo: (self activationOf: 'a' in: instance).
+	self assert: instance activations size equals: 1.
+	instance execute.
+	self assertFinished: instance.
+	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 2 9 3 ).
+	self assert: (self results: runs) size equals: 3.
+
+	instance rewindTo: (self activationOf: 'after' in: instance).
+	instance execute.
+	self assertFinished: instance.
+	self assertNothingNested: instance.
+	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 2 9 4 ).
+	self assert: (self results: runs) size equals: 3
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingToTheStepBeforeAnOpenCall [
+	self assertRewindingAnOpenCallTo: 'a' ran: #( 2 2 1 )
+]
+
+{ #category : 'tests' }
+FBRewindTest >> testRewindingToTheStepBeforeAnOpenLoop [
+	| runs instance address |
+	runs := Dictionary new.
+	instance := (self waitingLoop: runs) newInstance.
+	instance executeWith: #( 'x' 'y' 'z' ).
+	address := instance openWaitingEntries first.
+
+	instance rewindTo: (self activationOf: 'a' in: instance).
+
+	self assertNothingNested: instance.
+	self assert: instance activations size equals: 1.
+	self assert: instance subFlowInstances isEmpty.
+	self deny: (instance signal: address correlationId with: 'late').
+	instance execute.
+	self assert: instance suspended size equals: 1.
+	self signalAll: instance with: 'W'.
+	self assertFinished: instance.
+	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 2 4 1 )
+]
+
 { #category : 'private' }
 FBRewindTest >> twoStepsAndOneFork: runs [
 	"'l1' -> 'l2' beside 'r'"
@@ -932,6 +1471,17 @@ FBRewindTest >> waitNamed: aString [
 ]
 
 { #category : 'private' }
+FBRewindTest >> waitingCall: runs [
+	"'call' of a flow 'i' -> 'wait'"
+
+	^ self
+		  callFlow: (self flowOf: {
+					   (self step: 'i' into: runs).
+					   (self waitNamed: 'wait') })
+		  after: runs
+]
+
+{ #category : 'private' }
 FBRewindTest >> waitingFork: runs [
 	"'l1' -> 'l2' beside 'r' -> 'wait'"
 
@@ -939,5 +1489,22 @@ FBRewindTest >> waitingFork: runs [
 		  forkOf: {
 				  { (self step: 'l1' into: runs). (self step: 'l2' into: runs) }.
 				  { (self step: 'r' into: runs). (self waitNamed: 'wait') } }
+		  after: runs
+]
+
+{ #category : 'private' }
+FBRewindTest >> waitingLoop: runs [
+	"a loop whose body calls a flow that waits: the frame of the call holds the loop at
+	the iteration that waits"
+
+	| child |
+	child := self flowOf: { self waitNamed: 'wait' }.
+	^ self
+		  loopOver: [ :fork |
+			  | call |
+			  call := (fork addOutgoingNode: (self step: 'b1' into: runs)) addOutgoingNode: FBSubFlowNode new.
+			  call name: 'call'.
+			  call subFlow: child.
+			  call ]
 		  after: runs
 ]

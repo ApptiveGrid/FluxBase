@@ -139,6 +139,16 @@ FBFlowInstance >> addSubFlowInstance: aFBFlowInstance [
     self subFlowInstances add: aFBFlowInstance
 ]
 
+{ #category : 'accessing' }
+FBFlowInstance >> allFlowInstances [
+	"me and the instances of every sub flow call I made, and theirs - running or over,
+	unlike #activeFlowInstances"
+
+	^ (OrderedCollection with: self)
+		  addAll: ((subFlowInstances ifNil: [ #() ]) flatCollect: [ :each | each allFlowInstances ]);
+		  yourself
+]
+
 { #category : 'announcements' }
 FBFlowInstance >> announce: aFBModelEvent [
 	announcer ifNil: [ announcer := Announcer new ].
@@ -1175,6 +1185,12 @@ FBFlowInstance >> rewindTo: anActivation [
 	node that requires a trigger is parked for it again. An ended instance is running
 	again. Answers the tokens that fell.
 
+	anActivation may lie inside a loop or a sub flow, also in one of the instances a sub
+	flow call of mine ran in. Then the rewind goes to what opened it and the whole loop
+	or call runs again, see #rewindTargetFor:. A loop or call still open is closed
+	without going on (#closeFramesOpenedBy:), and the instances of the calls that fell
+	are forgotten.
+
 	Across splits and joins: where a join falls, or the step is one of its arrivals,
 	what it released falls too, whichever branch it went on from
 	(#activationsSatisfying:closingOverJoins:). The other branches keep their arrivals
@@ -1182,26 +1198,33 @@ FBFlowInstance >> rewindTo: anActivation [
 	(#restoreJoinStatesAfterRewindOf:with:selection:). A rewind to before a split
 	forgets the whole pass.
 
-	Signals FBRewindNotSupported, before anything is changed, where a nested scope, a
-	parallel node or a sub flow is involved, and for a step on a branch that was taken
-	back (a cancelled strand, a loser of a deferred choice)"
+	Signals FBRewindNotSupported, before anything is changed, for a cancelled instance
+	or a sub flow instance, and for a step on a branch that was taken back (a cancelled
+	strand, a loser of a deferred choice)"
 
-	| token arrivals falls fallen transition taken fresh |
-	(self activations identityIncludes: anActivation) ifFalse: [
-		FBRewindNotSupported signal: 'not an activation of this instance' ].
-	token := anActivation token.
+	| target token arrivals falls fallen children forgotten transition taken fresh |
+	target := self rewindTargetFor: anActivation.
+	token := target token.
 	arrivals := OrderedCollection new.
 	falls := [ :each |
 	         each == token or: [
 		         (each hasAncestor: token) or: [ arrivals anySatisfy: [ :arrival | each hasAncestor: arrival ] ] ] ].
 	fallen := self activationsSatisfying: falls closingOverJoins: arrivals.
-	self checkRewindOf: token with: fallen selection: falls.
-	transition := self transitionInto: anActivation.
+	children := self subFlowInstancesSatisfying: falls calledBy: fallen.
+	forgotten := OrderedCollection withAll: fallen.
+	children do: [ :child |
+		child allFlowInstances do: [ :each | forgotten addAll: each activations ] ].
+	self checkRewindOf: token with: forgotten selection: falls.
+	transition := self transitionInto: target.
 
 	taken := self takeStrandsSatisfying: falls.
-	fallen do: [ :each | (taken includes: each token) ifFalse: [ taken add: each token ] ].
+	forgotten do: [ :each | (taken includes: each token) ifFalse: [ taken add: each token ] ].
 	taken do: [ :each | each cancelled ].
+	"closing reads the activations that opened the frames, so it comes before they go"
+	self closeFramesOpenedBy: forgotten.
 	activations removeAllSuchThat: [ :each | fallen identityIncludes: each ].
+	children ifNotEmpty: [
+		subFlowInstances removeAllSuchThat: [ :each | children identityIncludes: each ] ].
 	events removeAllSuchThat: [ :each | each isKindOf: FBFlowInstanceEnded ].
 	self restoreJoinStatesAfterRewindOf: token with: fallen selection: falls.
 
@@ -1212,9 +1235,68 @@ FBFlowInstance >> rewindTo: anActivation [
 		         yourself.
 	transition target requiresTrigger
 		ifTrue: [ token parent activation waitForNode: transition withToken: fresh ]
-		ifFalse: [ anActivation executor addPending: transition withToken: fresh ].
+		ifFalse: [ self rootExecutor addPending: transition withToken: fresh ].
 	self addEvent: (FBStrandRewound new token: token).
 	^ taken
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> rewindTargetFor: anActivation [
+	"the activation #rewindTo: anActivation goes back to - what will run again. It is
+	anActivation itself where that lies in my root scope. Inside an iteration of a
+	parallel node or inside a sub flow it is the activation that opened the outermost of
+	these scopes, the parallel node's or the call's; the join closing a loop stands for
+	the loop as well. Changes nothing. Signals FBRewindNotSupported for an activation
+	that is neither mine nor of a sub flow call of mine"
+
+	| target token |
+	(self allFlowInstances anySatisfy: [ :each | each activations identityIncludes: anActivation ]) ifFalse: [
+		FBRewindNotSupported signal: 'not an activation of this instance' ].
+	target := anActivation.
+	token := anActivation token.
+	[ token notNil and: [ token scope ~~ scope ] ] whileTrue: [
+		token := token parent.
+		target := token ifNotNil: [ token activation ] ].
+	(target notNil and: [ target node isKindOf: FBParallelJoinNode ]) ifTrue: [
+		target := target token parent ifNotNil: [ :fork | fork activation ] ].
+	(target notNil and: [ self activations identityIncludes: target ]) ifFalse: [
+		FBRewindNotSupported signal: 'what opened the scope of the activation is unknown' ].
+	^ target
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> subFlowInstancesSatisfying: aBlock calledBy: someActivations [
+	"the instances of my sub flow calls that fall with the tokens aBlock accepts. A call
+	taken back before its instance took a step left nothing to tell it by; that one is
+	told by its scope, among the calls in someActivations"
+
+	^ (subFlowInstances ifNil: [ #() ]) select: [ :child |
+		  (child holdsStrandSatisfying: aBlock) or: [
+			  (child holdsStrandSatisfying: [ :each | true ]) not and: [
+				  someActivations anySatisfy: [ :call |
+					  (call node isIdenticalTo: child scope ownerNode) and: [ call token scope == child scope outer ] ] ] ] ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> holdsStrandSatisfying: aBlock [
+	"does an activation, a queued step or a wait of mine stand on a token aBlock accepts?"
+
+	^ (self activations anySatisfy: [ :each | aBlock value: each token ]) or: [
+		  self executors anySatisfy: [ :each | (each tokensSatisfying: aBlock) notEmpty ] ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> closeFramesOpenedBy: someActivations [
+	"close the loops and sub flow calls one of someActivations opened, innermost first.
+	Their strands are taken and their tokens cancelled, so each frame pops the way it
+	does after a cancellation, without a result and without going on; popping one lets
+	the loop around it close in turn"
+
+	self activeFlowInstances reverseDo: [ :each |
+		| top |
+		top := each executor.
+		(top notNil and: [ someActivations identityIncludes: top openingActivation ]) ifTrue: [
+			top settleAfterWithdrawal ] ]
 ]
 
 { #category : 'cancelling' }
@@ -1259,10 +1341,7 @@ FBFlowInstance >> checkRewindOf: aToken with: fallenActivations selection: aBloc
 	tokens := OrderedCollection with: aToken.
 	tokens addAll: (fallenActivations collect: [ :each | each token ]).
 	self activeExecutors do: [ :each | tokens addAll: (each tokensSatisfying: aBlock) ].
-	(tokens allSatisfy: [ :each | scope == each scope ]) ifFalse: [
-		FBRewindNotSupported signal: 'rewinding across a nested scope is not supported yet' ].
-	(fallenActivations allSatisfy: [ :each | each node allowsRewind ]) ifFalse: [
-		FBRewindNotSupported signal: 'rewinding a parallel node or a sub flow is not supported yet' ].
+	self checkFramesOpenedBy: fallenActivations selection: aBlock.
 	(tokens anySatisfy: [ :each | each split notNil and: [ each split origin isNil ] ]) ifTrue: [
 		FBRewindNotSupported signal: 'where the split of a branch ran is unknown' ].
 	pass := aToken split.
@@ -1271,6 +1350,27 @@ FBFlowInstance >> checkRewindOf: aToken with: fallenActivations selection: aBloc
 		((aBlock value: pass origin) not and: [ self isBranchOf: pass takenBackAround: aToken ]) ifTrue: [
 			FBRewindNotSupported signal: 'a step on a branch that was taken back cannot be rewound' ].
 		pass := pass outer ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> checkFramesOpenedBy: fallenActivations selection: aBlock [
+	"signal FBRewindNotSupported unless the open loops and calls that fall can be closed
+	without taking anything else along. Work of another strand may have ended up in such
+	a frame, or a frame of another strand on top of it - a wait resumed while the frame
+	was open. Changes nothing"
+
+	self activeFlowInstances do: [ :instance |
+		| falling |
+		falling := false.
+		instance executors do: [ :frame |
+			(fallenActivations identityIncludes: frame openingActivation)
+				ifTrue: [
+					falling := true.
+					(frame tokensSatisfying: [ :each | (aBlock value: each) not ]) ifNotEmpty: [
+						FBRewindNotSupported signal: 'another strand has work inside an open loop or sub flow' ] ]
+				ifFalse: [
+					falling ifTrue: [
+						FBRewindNotSupported signal: 'another strand runs on top of an open loop or sub flow' ] ] ] ]
 ]
 
 { #category : 'cancelling' }

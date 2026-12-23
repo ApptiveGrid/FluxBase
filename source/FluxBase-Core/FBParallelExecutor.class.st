@@ -121,10 +121,10 @@ FBParallelExecutor >> completeScope [
 
 	| fork join |
 	fork := self activationOf: node.
-	join := self scopeJoinActivation.
+	join := self isStrandCancelled ifFalse: [ self scopeJoinActivation ].
 	self popThenResume: [
 		fork done.
-		(join notNil and: [ self isStrandCancelled not ]) ifTrue: [
+		join ifNotNil: [
 			join values: join arguments.
 			join token: fork childToken.
 			join done.
@@ -334,6 +334,11 @@ FBParallelExecutor >> node [
 FBParallelExecutor >> node: aFBParallelNode [ 
 	node := aFBParallelNode.
 	self queueScopeBody
+]
+
+{ #category : 'accessing' }
+FBParallelExecutor >> openingActivation [
+	^ self activationOf: node
 ]
 
 { #category : 'services' }

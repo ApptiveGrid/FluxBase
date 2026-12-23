@@ -17,13 +17,6 @@ FBParallelNode >> activationClass [
 	^ FBParallelActivation  
 ]
 
-{ #category : 'testing' }
-FBParallelNode >> allowsRewind [
-	"my iterations run in an executor and scopes of their own"
-
-	^ false
-]
-
 { #category : 'accessing' }
 FBParallelNode >> defaultBehaviorClass [
 	^ FBParallelNodeBehavior

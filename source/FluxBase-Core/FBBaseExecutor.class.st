@@ -273,6 +273,13 @@ FBBaseExecutor >> takeTokenForSuspended: anObject satisfying: aBlock [
 ]
 
 { #category : 'accessing' }
+FBBaseExecutor >> openingActivation [
+	"the activation whose loop or call I am the frame of, nil for the root executor"
+
+	^ nil
+]
+
+{ #category : 'accessing' }
 FBBaseExecutor >> pending [
 	^ pending
 ]

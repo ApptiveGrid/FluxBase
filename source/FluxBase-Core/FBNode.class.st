@@ -559,14 +559,6 @@ FBNode >> opensCallScope [
 ]
 
 { #category : 'testing' }
-FBNode >> allowsRewind [
-	"hook: can FBFlowInstance>>rewindTo: forget an activation of mine by removing it?
-	Not where the run keeps more about me than the activation"
-
-	^ true
-]
-
-{ #category : 'testing' }
 FBNode >> collectsArrivals [
 	"hook: am I a join that keeps the arrivals of a pass in an FBJoinState? Asked by
 	FBFlowInstance>>rewindTo:"
