@@ -934,6 +934,25 @@ FBFlowInstance >> withdrawStrandsSatisfying: aBlock [
 	(#endIfOver), a cancelled case ends me regardless of errors (#cancel)"
 
 	| taken |
+	taken := self takeStrandsSatisfying: aBlock.
+	taken do: [ :token |
+		token cancelled.
+		token activation ifNotNil: [ :activation |
+			self addEvent: (FBNodeActivationCancelled new activation: activation) ] ].
+	self accountCancelledBranchesOf: taken.
+	self activeFlowInstances reverseDo: [ :each |
+		each executor ifNotNil: [ :top | top settleAfterWithdrawal ] ].
+	^ taken
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> takeStrandsSatisfying: aBlock [
+	"take the strands whose token aBlock accepts out of the active chain - queues, waits
+	and addresses - and answer their tokens, the ones of activations standing unqueued
+	among them. Only the taking: what becomes of them is the caller's business
+	(#withdrawStrandsSatisfying:, #rewindTo:)"
+
+	| taken |
 	taken := OrderedCollection new.
 	self activeFlowInstances do: [ :each |
 		each executors do: [ :executor | taken addAll: (executor withdrawTokensSatisfying: aBlock) ].
@@ -945,13 +964,6 @@ FBFlowInstance >> withdrawStrandsSatisfying: aBlock [
 				token := activation token.
 				(token isCancelled not and: [ (taken includes: token) not and: [ aBlock value: token ] ])
 					ifTrue: [ taken add: token ] ] ] ].
-	taken do: [ :token |
-		token cancelled.
-		token activation ifNotNil: [ :activation |
-			self addEvent: (FBNodeActivationCancelled new activation: activation) ] ].
-	self accountCancelledBranchesOf: taken.
-	self activeFlowInstances reverseDo: [ :each |
-		each executor ifNotNil: [ :top | top settleAfterWithdrawal ] ].
 	^ taken
 ]
 
@@ -1152,6 +1164,84 @@ FBFlowInstance >> terminateExcept: aToken [
 	taken := self withdrawStrandsSatisfying: [ :each | each ~~ aToken ].
 	self addEvent: FBFlowInstanceTerminated new.
 	^ taken
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> rewindTo: anActivation [
+	"take me back to before anActivation: its token and everything descending from it
+	falls as in a cancellation, but is forgotten rather than recorded - the activations
+	on those tokens are removed. The step is queued again on a fresh token in place of
+	the old one, so the next step runs the node with what its predecessor produced; a
+	node that requires a trigger is parked for it again. An ended instance is running
+	again. Answers the tokens that fell.
+
+	Linear stretches only so far: signals FBRewindNotSupported, before anything is
+	changed, where a split, a nested scope, a join, a parallel node or a sub flow is
+	involved"
+
+	| token falls fallen transition taken fresh |
+	(self activations anySatisfy: [ :each | each isIdenticalTo: anActivation ]) ifFalse: [
+		FBRewindNotSupported signal: 'not an activation of this instance' ].
+	token := anActivation token.
+	falls := [ :each | each == token or: [ each hasAncestor: token ] ].
+	fallen := self activations select: [ :each | falls value: each token ].
+	self checkRewindOf: token with: fallen selection: falls.
+	transition := self transitionInto: anActivation.
+
+	taken := self takeStrandsSatisfying: falls.
+	fallen do: [ :each | (taken includes: each token) ifFalse: [ taken add: each token ] ].
+	taken do: [ :each | each cancelled ].
+	activations removeAllSuchThat: [ :each | fallen identityIncludes: each ].
+	events removeAllSuchThat: [ :each | each isKindOf: FBFlowInstanceEnded ].
+
+	fresh := FBToken new
+		         parent: token parent;
+		         split: token split;
+		         scope: token scope;
+		         yourself.
+	transition target requiresTrigger
+		ifTrue: [ token parent activation waitForNode: transition withToken: fresh ]
+		ifFalse: [ anActivation executor addPending: transition withToken: fresh ].
+	self addEvent: (FBStrandRewound new token: token).
+	^ taken
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> checkRewindOf: aToken with: fallenActivations selection: aBlock [
+	"signal FBRewindNotSupported unless #rewindTo: can take aToken's strand back as a
+	whole. Changes nothing"
+
+	| tokens |
+	(scope notNil and: [ scope outer isNil and: [ scope isCancelled not ] ]) ifFalse: [
+		FBRewindNotSupported signal: 'a cancelled instance or a sub flow instance cannot be rewound' ].
+	tokens := OrderedCollection with: aToken.
+	tokens addAll: (fallenActivations collect: [ :each | each token ]).
+	self activeExecutors do: [ :each | tokens addAll: (each tokensSatisfying: aBlock) ].
+	(tokens anySatisfy: [ :each | each split notNil ]) ifTrue: [
+		FBRewindNotSupported signal: 'rewinding across a split is not supported yet' ].
+	(tokens allSatisfy: [ :each | scope isIdenticalTo: each scope ]) ifFalse: [
+		FBRewindNotSupported signal: 'rewinding across a nested scope is not supported yet' ].
+	(fallenActivations allSatisfy: [ :each | each node allowsRewind ]) ifFalse: [
+		FBRewindNotSupported signal: 'rewinding a join, a parallel node or a sub flow is not supported yet' ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> transitionInto: anActivation [
+	"the transition anActivation arrived by, told by the node of its predecessor - for
+	the start node the start itself. Signals FBRewindNotSupported when the predecessor
+	cannot be told"
+
+	| node source |
+	node := anActivation node.
+	(node isIdenticalTo: self start) ifTrue: [ ^ self start ].
+	source := anActivation sourceNode ifNil: [
+		          FBRewindNotSupported signal: 'the predecessor of the activation is unknown' ].
+	^ node incoming
+		  detect: [ :each | each source isIdenticalTo: source ]
+		  ifNone: [
+			  (node isIdenticalTo: anActivation executor impliedContinuationNode)
+				  ifTrue: [ anActivation executor impliedTransitionFrom: source ]
+				  ifFalse: [ FBRewindNotSupported signal: 'no transition leads from the predecessor to the activation' ] ]
 ]
 
 { #category : 'testing' }

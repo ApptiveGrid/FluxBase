@@ -12,6 +12,13 @@ FBOrJoin class >> typeName [
 	^ #orJoin
 ]
 
+{ #category : 'testing' }
+FBOrJoin >> allowsRewind [
+	"the arrivals I collected are kept in a join state"
+
+	^ false
+]
+
 { #category : 'as yet unclassified' }
 FBOrJoin >> defaultBehaviorClass [
 	^ FBJoinBehavior
