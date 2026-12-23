@@ -13,10 +13,8 @@ FBOrJoin class >> typeName [
 ]
 
 { #category : 'testing' }
-FBOrJoin >> allowsRewind [
-	"the arrivals I collected are kept in a join state"
-
-	^ false
+FBOrJoin >> collectsArrivals [
+	^ true
 ]
 
 { #category : 'as yet unclassified' }
