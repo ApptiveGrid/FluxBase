@@ -70,6 +70,36 @@ FBSoilWorkflowTest >> positionsOf: someObjectIds [
 ]
 
 { #category : 'tests' }
+FBSoilWorkflowTest >> testAChangeOfALoadedDraftIsReported [
+	"the node, its flow and the draft of the workflow all come back as proxies"
+
+	| workflow task |
+	workflow := self workflow.
+	workflow createVersion.
+	self store: workflow at: #workflow.
+	self commitAndReload.
+
+	workflow := self fetch: #workflow.
+	workflow forgetReports.
+	task := self nodeNamed: 'task' in: workflow currentVersion flow.
+	task propertyAt: #note put: 1.
+	self assert: workflow resetNodes isEmpty.
+	self deny: workflow hasUnversionedChanges.
+
+	task := self nodeNamed: 'task' in: workflow draft.
+	task propertyAt: #note put: 1.
+	self assert: workflow resetNodes size equals: 1.
+	task outgoing first condition: [ :x | true ].
+	self assert: workflow resetNodes size equals: 2.
+	self assert: workflow discardCount equals: 0.
+	task addOutgoingNode: (FBTask named: 'added').
+	self assert: workflow discardCount > 0.
+	self commitAndReload.
+
+	self assert: (self fetch: #workflow) hasUnversionedChanges
+]
+
+{ #category : 'tests' }
 FBSoilWorkflowTest >> testALoadedVersionHasTheClassOfTheDraft [
 
 	| workflow version instance |
@@ -264,12 +294,12 @@ FBSoilWorkflowTest >> testDiscardingTheDraftSurvivesReload [
 	task := self nodeNamed: 'task' in: workflow draft.
 	task name: 'changed'.
 	task addOutgoingNode: (FBTask named: 'added').
-	workflow draftChanged.
 	self commitAndReload.
 
 	workflow := self fetch: #workflow.
 	self assert: workflow hasUnversionedChanges.
 	self assert: workflow draft nodes size equals: 4.
+	workflow forgetReports.
 	workflow discardDraft.
 	self commitAndReload.
 
@@ -280,7 +310,7 @@ FBSoilWorkflowTest >> testDiscardingTheDraftSurvivesReload [
 	self assert: (self wiringOf: workflow draft) equals: (self wiringOf: workflow currentVersion flow).
 	self assert: ((self objectIdsOf: workflow draft) asSet intersection: (self objectIdsOf: workflow currentVersion flow)) isEmpty.
 	self assert: (workflow draft nodes allSatisfy: [ :each | each flow isIdenticalTo: workflow draft ]).
-	self assert: workflow discardCount equals: 2
+	self assert: workflow discardCount equals: 1
 ]
 
 { #category : 'tests' }

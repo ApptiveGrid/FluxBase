@@ -54,6 +54,7 @@ FBNode >> addIncoming: aFBTransition [
 
 	self checkForCycle.
 	incoming add: aFBTransition.
+	self reportStructureChange.
 	"nodes can be connected in multiple ways not necessarily early connected
 	to the start node. So we try to propagate the flow whenever there is a 
 	new transition"
@@ -75,6 +76,7 @@ FBNode >> addOutgoing: aFBTransition [
 	
 	self checkForCycle
 	outgoing add: aFBTransition.
+	self reportStructureChange.
 	aFBTransition target addIncoming: aFBTransition.
 	"nodes can be connected in multiple ways not necessarily early connected
 	to the start node. So we try to propagate the flow whenever there is a 
@@ -107,7 +109,8 @@ FBNode >> behaviorClass [
 { #category : 'accessing' }
 FBNode >> behaviorClass: anObject [
 
-	behaviorClass := anObject
+	behaviorClass := anObject.
+	self reportSettingChange
 ]
 
 { #category : 'connecting' }
@@ -280,7 +283,8 @@ FBNode >> name [
 
 { #category : 'accessing' }
 FBNode >> name: aString [ 
-	name := aString
+	name := aString.
+	self reportSettingChange
 ]
 
 { #category : 'as yet unclassified' }
@@ -321,6 +325,20 @@ FBNode >> parksOnEntry [
 	(#requiresTrigger), or my own execution waiting (FBWait, FBRemoteFlowTask)? What a
 	deferred choice asks of its branches (FBDeferredChoiceBehavior)"
 	^ self requiresTrigger
+]
+
+{ #category : 'private' }
+FBNode >> reportSettingChange [
+	"a setting of mine changed. Without a flow I am not part of a graph yet and there is nobody to tell"
+
+	flow ifNotNil: [ flow reportSettingChangeAt: self ]
+]
+
+{ #category : 'private' }
+FBNode >> reportStructureChange [
+	"my connections changed"
+
+	flow ifNotNil: [ flow reportStructureChange ]
 ]
 
 { #category : 'testing' }
@@ -389,7 +407,8 @@ FBNode >> properties [
 { #category : 'as yet unclassified' }
 FBNode >> properties: anObject [
 
-	properties := anObject
+	properties := anObject.
+	self reportSettingChange
 ]
 
 { #category : 'properties' }
@@ -415,7 +434,8 @@ FBNode >> propertyAt: key put: aValue [
 	properties ifNil: [ properties := FBProperties new ].
 	properties 
 		at: key 
-		put: aValue
+		put: aValue.
+	self reportSettingChange
 ]
 
 { #category : 'as yet unclassified' }
@@ -443,12 +463,14 @@ FBNode >> remove [
 
 { #category : 'removing' }
 FBNode >> removeIncoming: aFBTransition [ 
-	incoming remove: aFBTransition 
+	incoming remove: aFBTransition.
+	self reportStructureChange
 ]
 
 { #category : 'removing' }
 FBNode >> removeOutgoing: aFBTransition [ 
-	outgoing remove: aFBTransition 
+	outgoing remove: aFBTransition.
+	self reportStructureChange
 ]
 
 { #category : 'as yet unclassified' }

@@ -26,7 +26,8 @@ FBSubFlowNode >> maxDepth [
 
 { #category : 'accessing' }
 FBSubFlowNode >> maxDepth: anInteger [
-    maxDepth := anInteger
+    maxDepth := anInteger.
+    self reportSettingChange
 ]
 
 { #category : 'accessing' }
@@ -38,7 +39,8 @@ FBSubFlowNode >> subFlow [
 FBSubFlowNode >> subFlow: aFlowOrWorkflow [
     "what I call: an FBFlow, or an FBWorkflow to run each call on its current version"
     aFlowOrWorkflow validateAsSubFlow.
-    subFlow := aFlowOrWorkflow
+    subFlow := aFlowOrWorkflow.
+    self reportSettingChange
 ]
 
 { #category : 'testing' }

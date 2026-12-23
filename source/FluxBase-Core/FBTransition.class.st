@@ -58,7 +58,8 @@ FBTransition >> condition [
 { #category : 'accessing' }
 FBTransition >> condition: anObject [
 
-	condition := anObject 
+	condition := anObject.
+	self reportSettingChange
 ]
 
 { #category : 'testing' }
@@ -115,6 +116,24 @@ FBTransition >> printOn: aStream [
 	target printOn: aStream
 ]
 
+{ #category : 'private' }
+FBTransition >> reportSettingChange [
+	"a setting of mine changed. It counts as one of the node I leave. As long as that node does not hold me I am still being built and there is nothing to tell. Subclasses send this after changing a setting of their own"
+
+	(source notNil and: [ source outgoing includes: self ])
+		ifTrue: [ source reportSettingChange ]
+]
+
+{ #category : 'private' }
+FBTransition >> reportStructureChange [
+	"one of my ends changed. Nothing to tell as long as neither of my nodes holds me"
+
+	(source notNil and: [ source outgoing includes: self ])
+		ifTrue: [ ^ source reportStructureChange ].
+	(target notNil and: [ target incoming includes: self ])
+		ifTrue: [ target reportStructureChange ]
+]
+
 { #category : 'accessing' }
 FBTransition >> resultName [
     ^ resultName
@@ -122,7 +141,8 @@ FBTransition >> resultName [
 
 { #category : 'accessing' }
 FBTransition >> resultName: aSymbol [
-    resultName := aSymbol
+    resultName := aSymbol.
+	self reportSettingChange
 ]
 
 { #category : 'executing' }
@@ -171,7 +191,8 @@ FBTransition >> source [
 
 { #category : 'accessing' }
 FBTransition >> source: aFBNode [
-	source := aFBNode
+	source := aFBNode.
+	self reportStructureChange
 ]
 
 { #category : 'accessing' }
@@ -181,7 +202,8 @@ FBTransition >> target [
 
 { #category : 'accessing' }
 FBTransition >> target: aFBNode [
-	target := aFBNode
+	target := aFBNode.
+	self reportStructureChange
 ]
 
 { #category : 'cancelling' }
