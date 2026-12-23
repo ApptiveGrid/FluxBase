@@ -134,6 +134,14 @@ FBNode >> checkForCycle: aCollection [
 			ifTrue: [ FBFlowIsCyclic signal: 'flow contains a cycle' ]
 ]
 
+{ #category : 'private' }
+FBNode >> checkSettingsSource: aNode [
+	"aNode can give me its settings only if it is a node of my class with my id"
+
+	(aNode class == self class and: [ aNode id = id ]) ifFalse: [
+		FBSettingsMismatch signal: 'a node takes settings only from a node of its class with its id' ]
+]
+
 { #category : 'as yet unclassified' }
 FBNode >> collectionNeighborsIn: aCollection [ 
 	(aCollection includes: self) ifTrue: [ ^ self ].
@@ -173,6 +181,20 @@ FBNode >> copyOfPropertyValue: aValue at: aKey [
 	"hook: what a copy of me holds as the value of its property aKey, which in me is aValue. Sent to the copy by #postCopy. By default the value is shared; override to copy a value the node owns, and keep sharing what is a resource the node only refers to"
 
 	^ aValue
+]
+
+{ #category : 'copying' }
+FBNode >> copySettingsFrom: aNode [
+	"Take over the settings of aNode, a node of my class with my id, and those of its outgoing transitions, matched by their ids. A setting is what a copy of me holds besides my place in the graph (#structureInstVarNames): I take them from a copy of aNode, so they are as deep as those of FBFlow>>copyGraphInto:. My connections stay as they are. Signals FBSettingsMismatch, before anything is changed, if aNode is of another class, has another id or other outgoing transitions. A draft is told of one setting change"
+
+	| settings transitionSettings |
+	"ask the copy: a proxy for aNode answers its own class"
+	settings := aNode copy.
+	self checkSettingsSource: settings.
+	transitionSettings := self outgoingSettingsFrom: aNode.
+	self takeOverSettingsOf: settings.
+	transitionSettings do: [ :each | each key takeOverSettingsOf: each value ].
+	self reportSettingChange
 ]
 
 { #category : 'accessing' }
@@ -301,6 +323,23 @@ FBNode >> outgoing [
 FBNode >> outgoingNodes [
 
 	^ outgoing collect: #target
+]
+
+{ #category : 'private' }
+FBNode >> outgoingSettingsFrom: aNode [
+	"each of my outgoing transitions with a copy of the one of aNode that has its id. Signals FBSettingsMismatch if the two of us do not have the same transitions"
+
+	| theirs |
+	theirs := aNode outgoing.
+	theirs size = outgoing size ifFalse: [
+		FBSettingsMismatch signal: 'the nodes have different outgoing transitions' ].
+	^ outgoing asArray collect: [ :own |
+		  | settings |
+		  settings := (theirs
+			               detect: [ :each | each id = own id ]
+			               ifNone: [ FBSettingsMismatch signal: 'the nodes have different outgoing transitions' ]) copy.
+		  own checkSettingsSource: settings.
+		  own -> settings ]
 ]
 
 { #category : 'services' }
@@ -593,4 +632,19 @@ FBNode >> strandWithdrawn: aToken [
 	"the strand parked on me was taken back. Nothing to unmark here: a node parks its own
 	activation's token, and that is the token taken - it reads #cancelled now, see
 	FBToken>>cancelled. The counterpart of FBTransition>>strandWithdrawn:"
+]
+
+{ #category : 'private' }
+FBNode >> structureInstVarNames [
+	"the instance variables that are not settings: who I am and how I am connected. Every other one is a setting, taken over by #copySettingsFrom:"
+
+	^ #( id flow incoming outgoing )
+]
+
+{ #category : 'private' }
+FBNode >> takeOverSettingsOf: aCopy [
+	"aCopy is a copy of a node of my class. Written directly, whoever sends this reports"
+
+	(self class allInstVarNames copyWithoutAll: self structureInstVarNames) do: [ :each |
+		self instVarNamed: each put: (aCopy instVarNamed: each) ]
 ]

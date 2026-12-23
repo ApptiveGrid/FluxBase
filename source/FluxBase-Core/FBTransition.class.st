@@ -50,6 +50,14 @@ FBTransition >> attach [
 	target addIncoming: self.
 ]
 
+{ #category : 'private' }
+FBTransition >> checkSettingsSource: aTransition [
+	"aTransition can give me its settings only if it is a transition of my class with my id"
+
+	(aTransition class == self class and: [ aTransition id = id ]) ifFalse: [
+		FBSettingsMismatch signal: 'a transition takes settings only from a transition of its class with its id' ]
+]
+
 { #category : 'accessing' }
 FBTransition >> condition [
 	^ condition 
@@ -66,6 +74,17 @@ FBTransition >> condition: anObject [
 FBTransition >> conditionMatches: anObject [
 	condition ifNil: [ ^ true ].
 	^ condition value: anObject 
+]
+
+{ #category : 'copying' }
+FBTransition >> copySettingsFrom: aTransition [
+	"Take over the settings of aTransition, a transition of my class with my id. My source and target stay as they are. See FBNode>>copySettingsFrom:"
+
+	| settings |
+	settings := aTransition copy.
+	self checkSettingsSource: settings.
+	self takeOverSettingsOf: settings.
+	self reportSettingChange
 ]
 
 { #category : 'as yet unclassified' }
@@ -214,4 +233,19 @@ FBTransition >> strandWithdrawn: aToken [
 	#resumeIn:withToken:value: takes it off: the wait is over, if not the way it was
 	meant to end. A token from before #parent was a reference stops the walk"
 	aToken parent ifNotNil: [ :parked | parked resumed ]
+]
+
+{ #category : 'private' }
+FBTransition >> structureInstVarNames [
+	"the instance variables that are not settings, see FBNode>>structureInstVarNames"
+
+	^ #( id source target )
+]
+
+{ #category : 'private' }
+FBTransition >> takeOverSettingsOf: aCopy [
+	"aCopy is a copy of a transition of my class. Written directly, whoever sends this reports"
+
+	(self class allInstVarNames copyWithoutAll: self structureInstVarNames) do: [ :each |
+		self instVarNamed: each put: (aCopy instVarNamed: each) ]
 ]

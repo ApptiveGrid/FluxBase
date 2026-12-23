@@ -15,6 +15,16 @@ FBFlowCopyGraphTest >> assert: aFlow connectsLike: anotherFlow [
 	self assert: (self wiringOf: aFlow) equals: (self wiringOf: anotherFlow)
 ]
 
+{ #category : 'asserting' }
+FBFlowCopyGraphTest >> assertRefusesSettings: aNode on: anotherNode [
+	"refused, and anotherNode and its transitions keep their settings"
+
+	| before |
+	before := self settingsOf: anotherNode.
+	self should: [ anotherNode copySettingsFrom: aNode ] raise: FBSettingsMismatch.
+	self assert: (self settingsOf: anotherNode) equals: before
+]
+
 { #category : 'private' }
 FBFlowCopyGraphTest >> branchingFlow [
 	"start -> gateway -> (a, b, c) -> merge -> end. The branches reach the merge in another order (c, a, b) than they leave the gateway"
@@ -49,6 +59,31 @@ FBFlowCopyGraphTest >> flowWithAWaitAndAJoin [
 	split --> (FBTask named: 'b') --> join.
 	join addOutgoingNode: FBEndEvent new.
 	^ FBFlow new start: start
+]
+
+{ #category : 'private' }
+FBFlowCopyGraphTest >> settingsFlow [
+	"start -> task -> wait -> remote -> call -> end"
+
+	| start call |
+	start := FBStartEvent new.
+	call := FBSubFlowNode named: 'call'.
+	call subFlow: FBFlow simpleFlow.
+	start addOutgoingNode: (FBPluggableTask named: 'task').
+	(start outgoing first target)
+		--> (FBPluggableWait named: 'wait')
+		--> (FBRemoteFlowTask named: 'remote')
+		--> call
+		--> FBEndEvent new.
+	^ FBFlow new start: start
+]
+
+{ #category : 'private' }
+FBFlowCopyGraphTest >> settingsOf: aNode [
+	"what aNode and its transitions hold, to see that nothing of it changed"
+
+	^ { aNode name. aNode behaviorClass. aNode properties. (aNode propertyAt: #note) }
+	  , (aNode outgoing asArray flatCollect: [ :each | { each condition. each resultName } ])
 ]
 
 { #category : 'tests' }
@@ -117,6 +152,27 @@ FBFlowCopyGraphTest >> testConditionAndResultNameAreCarried [
 ]
 
 { #category : 'tests' }
+FBFlowCopyGraphTest >> testCopiedSettingsAreAsDeepAsThoseOfAGraphCopy [
+	| start flow task copied owned resource |
+	owned := OrderedCollection with: 1.
+	resource := OrderedCollection with: 2.
+	task := FBTestValueCopyingTask named: 'task'.
+	start := FBStartEvent new.
+	start addOutgoingNode: task.
+	flow := FBFlow new start: start.
+	copied := flow copyGraph nodeWithId: task id.
+	task propertyAt: #owned put: owned.
+	task propertyAt: #resource put: resource.
+	copied copySettingsFrom: task.
+	self deny: copied properties == task properties.
+	self deny: (copied propertyAt: #owned) == owned.
+	self assert: (copied propertyAt: #owned) equals: owned.
+	self assert: (copied propertyAt: #resource) == resource.
+	copied propertyAt: #later put: 1.
+	self assert: (task propertyAt: #later) isNil
+]
+
+{ #category : 'tests' }
 FBFlowCopyGraphTest >> testCopyingIntoAFlowOfAnotherClass [
 
 	| flow target copy |
@@ -143,6 +199,47 @@ FBFlowCopyGraphTest >> testCopyingIntoAFlowWithNodesSignals [
 ]
 
 { #category : 'tests' }
+FBFlowCopyGraphTest >> testCopyingSettingsIntoADraftIsReportedAsOneSettingChange [
+	| workflow node source |
+	workflow := FBTestWorkflow new.
+	FBFlow simpleFlow copyGraphInto: workflow draft.
+	workflow createVersion.
+	workflow forgetReports.
+	node := workflow draft start.
+	source := workflow currentVersion flow nodeWithId: node id.
+	node copySettingsFrom: source.
+	self assert: workflow hasUnversionedChanges.
+	self assert: workflow discardCount equals: 0.
+	self assert: workflow resetNodes size equals: 1.
+	self assert: workflow resetNodes first == node.
+	workflow createVersion.
+	workflow forgetReports.
+	node outgoing first copySettingsFrom: source outgoing first.
+	self assert: workflow resetNodes size equals: 1
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testCopyingSettingsKeepsStructureAndIds [
+	| flow copy gateway source nodes transitions |
+	flow := self branchingFlow.
+	copy := flow copyGraph.
+	gateway := copy nodeWithName: 'gateway'.
+	source := flow nodeWithName: 'gateway'.
+	source name: 'renamed'.
+	source outgoing first condition: [ :x | true ].
+	nodes := copy nodes asArray.
+	transitions := (self transitionsOf: copy) asArray.
+	gateway copySettingsFrom: source.
+	self assert: copy connectsLike: flow.
+	self assert: gateway flow == copy.
+	copy nodes asArray with: nodes do: [ :now :then | self assert: now == then ].
+	(self transitionsOf: copy) asArray with: transitions do: [ :now :then | self assert: now == then ].
+	self assert: (gateway outgoing allSatisfy: [ :each | each source == gateway ]).
+	self assert: gateway name equals: 'renamed'.
+	self assert: gateway outgoing first condition == source outgoing first condition
+]
+
+{ #category : 'tests' }
 FBFlowCopyGraphTest >> testEveryNodeAndTransitionIsNewAndKeepsItsId [
 
 	| flow copy originals |
@@ -160,6 +257,82 @@ FBFlowCopyGraphTest >> testEveryNodeAndTransitionIsNewAndKeepsItsId [
 			self assert: transition source == each.
 			self assert: transition target == (copy nodeWithId: transition target id).
 			self assert: (transition target incoming anySatisfy: [ :in | in == transition ]) ] ]
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testEverySettingOfANodeArrives [
+	| flow copy task copied properties |
+	flow := self settingsFlow.
+	copy := flow copyGraph.
+	task := flow nodeWithName: 'task'.
+	copied := copy nodeWithId: task id.
+	task name: 'renamed'.
+	task behaviorClass: FBTestTaskBehavior.
+	properties := FBProperties new.
+	task properties: properties.
+	task propertyAt: #note put: 'new'.
+	copied copySettingsFrom: task.
+	self assert: copied name equals: 'renamed'.
+	self assert: copied behaviorClass equals: FBTestTaskBehavior.
+	self assert: (copied propertyAt: #note) equals: 'new'.
+	task behaviorClass: nil.
+	task properties: nil.
+	copied copySettingsFrom: task.
+	self assert: copied behaviorClass equals: task defaultBehaviorClass.
+	self assert: copied properties isNil
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testEverySettingOfASubclassArrives [
+	| flow copy take block condition port child |
+	flow := self settingsFlow.
+	copy := flow copyGraph.
+	take := [ :name | (copy nodeWithName: name) copySettingsFrom: (flow nodeWithName: name) ].
+	block := [ :activation | activation value: 2 ].
+	condition := [ :x | x even ].
+	port := FBPluggableDispatchPort new.
+	child := FBFlow simpleFlow.
+	(flow nodeWithName: 'task') block: block.
+	(flow nodeWithName: 'wait') condition: condition.
+	(flow nodeWithName: 'remote')
+		targetFlowName: 'other';
+		maxWait: 1 hour;
+		dispatchPort: port.
+	(flow nodeWithName: 'call')
+		maxDepth: 3;
+		subFlow: child.
+	#( 'task' 'wait' 'remote' 'call' ) do: take.
+	self assert: (copy nodeWithName: 'task') block == block.
+	self assert: ((copy nodeWithName: 'wait') instVarNamed: #condition) == condition.
+	self assert: (copy nodeWithName: 'remote') targetFlowName equals: 'other'.
+	self assert: (copy nodeWithName: 'remote') maxWait equals: 1 hour.
+	self assert: (copy nodeWithName: 'remote') dispatchPort == port.
+	self assert: (copy nodeWithName: 'call') maxDepth equals: 3.
+	self assert: (copy nodeWithName: 'call') subFlow == child.
+	(flow nodeWithName: 'task') produces: 5.
+	take value: 'task'.
+	self assert: (copy nodeWithName: 'task') block == (flow nodeWithName: 'task') block
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testEverySettingOfATransitionArrives [
+	| flow copy transition copied condition source target |
+	flow := self branchingFlow.
+	copy := flow copyGraph.
+	transition := (flow nodeWithName: 'gateway') outgoing first.
+	copied := copy transitionWithId: transition id.
+	source := copied source.
+	target := copied target.
+	condition := [ :x | x > 1 ].
+	transition
+		condition: condition;
+		resultName: #first.
+	copied copySettingsFrom: transition.
+	self assert: copied condition == condition.
+	self assert: copied resultName equals: #first.
+	self assert: copied source == source.
+	self assert: copied target == target.
+	self assert: copied id equals: transition id
 ]
 
 { #category : 'tests' }
@@ -235,6 +408,57 @@ FBFlowCopyGraphTest >> testRemovingTheStartNodeLeavesNoStart [
 		newStart := flow start.
 		self deny: newStart == start.
 		self assert: (flow nodeWithId: newStart id) == newStart ]
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testSettingsAreTakenFromAProxy [
+	| flow copy gateway copied |
+	flow := self branchingFlow.
+	copy := flow copyGraph.
+	gateway := flow nodeWithName: 'gateway'.
+	copied := copy nodeWithId: gateway id.
+	gateway name: 'renamed'.
+	gateway outgoing first resultName: #first.
+	copied copySettingsFrom: (FBTestIdentityProxy on: gateway).
+	self assert: copied name equals: 'renamed'.
+	self assert: copied outgoing first resultName equals: #first
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testSettingsOfANodeWithOtherTransitionsAreRefused [
+	| flow gateway more fewer replaced |
+	flow := self branchingFlow.
+	gateway := flow copyGraph nodeWithName: 'gateway'.
+	more := flow copyGraph nodeWithName: 'gateway'.
+	more name: 'renamed'.
+	more outgoing first resultName: #changed.
+	more addOutgoingNode: (FBTask named: 'd').
+	fewer := flow copyGraph nodeWithName: 'gateway'.
+	fewer name: 'renamed'.
+	fewer outgoing first resultName: #changed.
+	fewer outgoing last detach.
+	replaced := flow copyGraph nodeWithName: 'gateway'.
+	replaced name: 'renamed'.
+	replaced outgoing first resultName: #changed.
+	replaced outgoing last detach.
+	replaced addOutgoingNode: (FBTask named: 'd').
+	{ more. fewer. replaced } do: [ :each | self assertRefusesSettings: each on: gateway ]
+]
+
+{ #category : 'tests' }
+FBFlowCopyGraphTest >> testSettingsOfAnotherClassOrIdAreRefused [
+	| flow copy gateway other transition |
+	flow := self branchingFlow.
+	copy := flow copyGraph.
+	gateway := copy nodeWithName: 'gateway'.
+	self assertRefusesSettings: (flow nodeWithName: 'a') on: gateway.
+	self assertRefusesSettings: self branchingFlow start on: copy start.
+	other := flow convertNode: (flow nodeWithName: 'gateway') toClass: FBMultiChoiceGateway.
+	other name: 'renamed'.
+	self assertRefusesSettings: other on: gateway.
+	transition := gateway outgoing first.
+	self should: [ transition copySettingsFrom: gateway outgoing second ] raise: FBSettingsMismatch.
+	self assert: transition resultName isNil
 ]
 
 { #category : 'tests' }
