@@ -14,13 +14,6 @@ FBSubFlowNode class >> typeName [
     ^ #subFlow
 ]
 
-{ #category : 'testing' }
-FBSubFlowNode >> allowsRewind [
-	"my call ran in an instance of its own"
-
-	^ false
-]
-
 { #category : 'accessing' }
 FBSubFlowNode >> defaultBehaviorClass [
     ^ FBSubFlowBehavior

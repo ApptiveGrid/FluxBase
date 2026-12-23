@@ -124,6 +124,11 @@ FBSubFlowExecutor >> isWaiting [
     ^ childInstance isWaiting
 ]
 
+{ #category : 'accessing' }
+FBSubFlowExecutor >> openingActivation [
+	^ callerActivation
+]
+
 { #category : 'printing' }
 FBSubFlowExecutor >> printOn: aStream [
     aStream << 'sub flow frame depth='
