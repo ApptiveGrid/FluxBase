@@ -71,7 +71,8 @@ FBRemoteFlowTask >> dispatchPort [
 
 { #category : 'accessing' }
 FBRemoteFlowTask >> dispatchPort: aDispatchPort [
-	dispatchPort := aDispatchPort
+	dispatchPort := aDispatchPort.
+	self reportSettingChange
 ]
 
 { #category : 'accessing' }
@@ -102,7 +103,8 @@ FBRemoteFlowTask >> maxWait [
 
 { #category : 'accessing' }
 FBRemoteFlowTask >> maxWait: aDuration [
-	maxWait := aDuration
+	maxWait := aDuration.
+	self reportSettingChange
 ]
 
 { #category : 'resuming' }
@@ -138,7 +140,8 @@ FBRemoteFlowTask >> targetFlowName [
 
 { #category : 'accessing' }
 FBRemoteFlowTask >> targetFlowName: aString [
-	targetFlowName := aString
+	targetFlowName := aString.
+	self reportSettingChange
 ]
 
 { #category : 'resuming' }

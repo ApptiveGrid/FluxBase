@@ -296,18 +296,18 @@ FBFlow >> activationClass [
 FBFlow >> addNode: aFBNode [
 	nodesMap 
 		at: aFBNode id 
-		ifAbsentPut: [ 
+		ifAbsent: [ 
 			aFBNode setFlow: self.
-			aFBNode ]
-	
-	 
+			nodesMap at: aFBNode id put: aFBNode.
+			self reportStructureChange ]
 ]
 
 { #category : 'removing' }
 FBFlow >> basicRemoveNode: aNode [ 
 	nodesMap removeKey: aNode id.
 	"the variable and not #start, which would make a new start node"
-	(aNode isIdenticalTo: start) ifTrue: [ start := nil ]
+	(aNode isIdenticalTo: start) ifTrue: [ start := nil ].
+	self reportStructureChange
 ]
 
 { #category : 'converting' }
@@ -334,6 +334,7 @@ FBFlow >> convertNode: aNode toClass: aClass [
 	newNode := aNode convertTo: aClass.
 	nodesMap at: newNode id put: newNode.
 	(aNode isIdenticalTo: start) ifTrue: [ start := newNode ].
+	self reportStructureChange.
 	^ newNode
 ]
 
@@ -374,6 +375,14 @@ FBFlow >> copyGraphInto: aFlow [
 	^ aFlow
 ]
 
+{ #category : 'private' }
+FBFlow >> draftedWorkflow [
+	"the workflow whose draft I am, or nil. The flow of a version has a #version and answers nil without asking its workflow"
+
+	(version isNil and: [ workflow notNil ]) ifFalse: [ ^ nil ].
+	^ (self isIdenticalTo: workflow draft) ifTrue: [ workflow ]
+]
+
 { #category : 'accessing' }
 FBFlow >> end [
 	start ifNil: [ Error signal: 'Cannot find end without a start node being present' ].
@@ -409,7 +418,8 @@ FBFlow >> name [
 { #category : 'accessing' }
 FBFlow >> name: anObject [
 
-	name := anObject
+	name := anObject.
+	self reportStructureChange
 ]
 
 { #category : 'instance creation' }
@@ -456,7 +466,8 @@ FBFlow >> removeAllNodes [
 	"Leave me without nodes and without a start node. The removed nodes stay attached to each other, they are dropped as a whole."
 
 	nodesMap := OrderedDictionary new.
-	start := nil
+	start := nil.
+	self reportStructureChange
 ]
 
 { #category : 'removing' }
@@ -465,18 +476,36 @@ FBFlow >> removeNode: aNode [
 	self basicRemoveNode: aNode
 ]
 
+{ #category : 'private' }
+FBFlow >> reportSettingChangeAt: aNode [
+	"a setting of aNode, one of my nodes, or of a transition leaving it changed. Only a draft has a workflow to tell"
+
+	self draftedWorkflow ifNotNil: [ :drafted | drafted draftChangedAt: aNode ]
+]
+
+{ #category : 'private' }
+FBFlow >> reportStructureChange [
+	"my graph changed. Only a draft has a workflow to tell"
+
+	self draftedWorkflow ifNotNil: [ :drafted | drafted draftChanged ]
+]
+
 { #category : 'accessing' }
 FBFlow >> start [
+	"A start node made on first reading is no change of my graph, so nothing is reported: reading a draft must not mark it changed"
+
 	^ start ifNil: [ 
-		start := (FBStartEvent named: #start) 
-			flow: self;
-			yourself ]
+		start := FBStartEvent named: #start.
+		start setFlow: self.
+		nodesMap at: start id put: start.
+		start ]
 ]
 
 { #category : 'accessing' }
 FBFlow >> start: aFBStartEvent [ 
 	aFBStartEvent flow: self.
-	start := aFBStartEvent 
+	start := aFBStartEvent.
+	self reportStructureChange
 ]
 
 { #category : 'accessing' }

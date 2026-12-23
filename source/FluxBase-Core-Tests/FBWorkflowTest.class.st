@@ -193,7 +193,7 @@ FBWorkflowTest >> testDiscardingTheDraftGoesBackToTheCurrentVersion [
 	task := draft nodeWithName: 'task'.
 	task name: 'changed'.
 	task addOutgoingNode: (FBTask named: 'added').
-	workflow draftChanged.
+	workflow forgetReports.
 	workflow discardDraft.
 	self assert: (workflow draft isIdenticalTo: draft).
 	self assert: draft workflow identicalTo: workflow.
@@ -201,7 +201,7 @@ FBWorkflowTest >> testDiscardingTheDraftGoesBackToTheCurrentVersion [
 	self assert: draft copies: version flow.
 	self assert: (draft start isIdenticalTo: (draft nodeWithId: version flow start id)).
 	self deny: workflow hasUnversionedChanges.
-	self assert: workflow discardCount equals: 2.
+	self assert: workflow discardCount equals: 1.
 	self assert: (workflow currentVersion isIdenticalTo: version)
 ]
 
@@ -340,6 +340,7 @@ FBWorkflowTest >> waitingWorkflow [
 	workflow := FBTestWorkflow new.
 	wait := workflow draft start addOutgoingNode: (FBPluggableWait new condition: [ :x | x odd ]; yourself).
 	wait addOutgoingNode: FBEndEvent new.
+	workflow forgetReports.
 	^ workflow
 ]
 
@@ -362,5 +363,6 @@ FBWorkflowTest >> workflow [
 	workflow := FBTestWorkflow new.
 	task := workflow draft start addOutgoingNode: (FBTask named: 'task').
 	task addOutgoingNode: FBEndEvent new.
+	workflow forgetReports.
 	^ workflow
 ]

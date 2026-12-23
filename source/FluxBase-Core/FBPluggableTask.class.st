@@ -33,7 +33,8 @@ FBPluggableTask >> block [
 { #category : 'accessing' }
 FBPluggableTask >> block: anObject [
 
-	block := anObject
+	block := anObject.
+	self reportSettingChange
 ]
 
 { #category : 'as yet unclassified' }
@@ -54,5 +55,6 @@ FBPluggableTask >> produces: anObject [
 	"configure me to hand out anObject as my result whenever I run - the constant sibling
 	of #evaluateTo:, which produces the value of a script instead. Used to be #value:,
 	which read as if it set a result; it sets what the task is to do"
-	block := [ :activation | activation value: anObject ]
+	block := [ :activation | activation value: anObject ].
+	self reportSettingChange
 ]

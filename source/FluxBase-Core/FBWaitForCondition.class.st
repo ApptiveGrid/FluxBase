@@ -17,7 +17,8 @@ FBWaitForCondition class >> isAbstract [
 
 { #category : 'accessing' }
 FBWaitForCondition >> condition: aBlock [
-	condition := aBlock 
+	condition := aBlock.
+	self reportSettingChange
 ]
 
 { #category : 'accessing' }

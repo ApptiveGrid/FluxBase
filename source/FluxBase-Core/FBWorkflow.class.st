@@ -1,7 +1,7 @@
 "
 A workflow is the long-lived object around flows that change over time. It holds exactly one editable flow, the draft (the same object over all versions), and the current version, an FBFlowVersion, which holds a copy of the graph of the draft as a flow of the class of the draft. Older versions are reached from the current one through #previous; nothing else lists them, so that loading a workflow does not get slower with every version. A subclass that needs no history answers false to #keepsVersionHistory.
 
-New instances run on the current version (#newInstance), instances started before stay on theirs, and a test instance runs on the draft (#newTestInstance). Whoever changes the draft tells me with #draftChanged, or with #draftChangedAt: when only a setting of one node changed.
+New instances run on the current version (#newInstance), instances started before stay on theirs, and a test instance runs on the draft (#newTestInstance). The draft reports its changes itself: every method of the model that changes the graph sends me #draftChanged, or #draftChangedAt: when only a setting of one node or of a transition leaving it changed. Flows of versions, flows without a workflow and graphs that are still being built report nothing. Sending these two by hand is only needed for changes that bypass the methods of the model, such as writing an instance variable directly or changing an object held in a property. Both hooks, #discardTestInstance and #resetTestInstanceBefore:, are called once for every single change, so a bulk edit calls them many times.
 
 Subclasses may keep the draft somewhere else by overriding #draft and #draft:, so I reach it through these two only. Objects that were stored before their class became a subclass of mine come back with all my instance variables nil and were never initialized: reading tolerates nil and does not write.
 "
@@ -25,6 +25,8 @@ FBWorkflow >> createVersion [
 	| flow version |
 	"A flow makes its start node when it is first read, and a version may not be written. So the draft makes it now and the copy has one"
 	self draft start.
+	"a draft stored before flows knew their workflow could not report its changes"
+	self draft workflow ifNil: [ self draft workflow: self ].
 	flow := self draft copyGraph.
 	flow workflow: self.
 	version := FBFlowVersion new.
@@ -56,11 +58,16 @@ FBWorkflow >> currentVersion [
 FBWorkflow >> discardDraft [
 	"Reset my draft to the current version. The draft stays the same object and gets a new copy of the graph of the version. Without a version there is nothing to go back to."
 
-	| version |
+	| version edited owner |
 	version := self currentVersion ifNil: [
 		           FBWorkflowWithoutVersion signal: 'a draft cannot be discarded as long as there is no version' ].
-	self draft removeAllNodes.
-	version flow copyGraphInto: self draft.
+	"the draft is rebuilt and not edited: without a workflow it reports nothing meanwhile"
+	edited := self draft.
+	owner := edited workflow.
+	edited workflow: nil.
+	[
+	edited removeAllNodes.
+	version flow copyGraphInto: edited ] ensure: [ edited workflow: owner ].
 	hasUnversionedChanges := false.
 	self discardTestInstance
 ]
@@ -85,17 +92,19 @@ FBWorkflow >> draft: aFlow [
 
 { #category : 'versioning' }
 FBWorkflow >> draftChanged [
-	"to be sent after every change of the structure of the draft"
+	"The structure of the draft changed. The draft sends this by itself; to be sent only after a change that bypasses the methods of the model"
 
-	hasUnversionedChanges := true.
+	"only when it is not true already, so that further edits do not write me"
+	self hasUnversionedChanges ifFalse: [ hasUnversionedChanges := true ].
 	self discardTestInstance
 ]
 
 { #category : 'versioning' }
 FBWorkflow >> draftChangedAt: aNode [
-	"to be sent after a setting of aNode in the draft changed, while the structure of the draft stayed the same"
+	"A setting of aNode in the draft changed, while the structure of the draft stayed the same. The draft sends this by itself; to be sent only after a change that bypasses the methods of the model"
 
-	hasUnversionedChanges := true.
+	"only when it is not true already, so that further edits do not write me"
+	self hasUnversionedChanges ifFalse: [ hasUnversionedChanges := true ].
 	self resetTestInstanceBefore: aNode
 ]
 

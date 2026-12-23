@@ -34,6 +34,14 @@ FBTestWorkflow >> discardTestInstance [
 	discardCount := self discardCount + 1
 ]
 
+{ #category : 'initialization' }
+FBTestWorkflow >> forgetReports [
+	"start counting again, for a test that is only interested in what follows"
+
+	discardCount := nil.
+	resetNodes := nil
+]
+
 { #category : 'testing' }
 FBTestWorkflow >> keepsVersionHistory [
 	^ keepsVersionHistory ~= false
