@@ -566,6 +566,14 @@ FBNode >> allowsRewind [
 	^ true
 ]
 
+{ #category : 'testing' }
+FBNode >> collectsArrivals [
+	"hook: am I a join that keeps the arrivals of a pass in an FBJoinState? Asked by
+	FBFlowInstance>>rewindTo:"
+
+	^ false
+]
+
 { #category : 'cancelling' }
 FBNode >> strandWithdrawn: aToken [
 	"the strand parked on me was taken back. Nothing to unmark here: a node parks its own

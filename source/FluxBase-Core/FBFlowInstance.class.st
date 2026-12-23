@@ -1175,16 +1175,26 @@ FBFlowInstance >> rewindTo: anActivation [
 	node that requires a trigger is parked for it again. An ended instance is running
 	again. Answers the tokens that fell.
 
-	Linear stretches only so far: signals FBRewindNotSupported, before anything is
-	changed, where a split, a nested scope, a join, a parallel node or a sub flow is
-	involved"
+	Across splits and joins: where a join falls, or the step is one of its arrivals,
+	what it released falls too, whichever branch it went on from
+	(#activationsSatisfying:closingOverJoins:). The other branches keep their arrivals
+	and do not run again; the join waits for the rewound branch and releases anew
+	(#restoreJoinStatesAfterRewindOf:with:selection:). A rewind to before a split
+	forgets the whole pass.
 
-	| token falls fallen transition taken fresh |
+	Signals FBRewindNotSupported, before anything is changed, where a nested scope, a
+	parallel node or a sub flow is involved, and for a step on a branch that was taken
+	back (a cancelled strand, a loser of a deferred choice)"
+
+	| token arrivals falls fallen transition taken fresh |
 	(self activations identityIncludes: anActivation) ifFalse: [
 		FBRewindNotSupported signal: 'not an activation of this instance' ].
 	token := anActivation token.
-	falls := [ :each | each == token or: [ each hasAncestor: token ] ].
-	fallen := self activations select: [ :each | falls value: each token ].
+	arrivals := OrderedCollection new.
+	falls := [ :each |
+	         each == token or: [
+		         (each hasAncestor: token) or: [ arrivals anySatisfy: [ :arrival | each hasAncestor: arrival ] ] ] ].
+	fallen := self activationsSatisfying: falls closingOverJoins: arrivals.
 	self checkRewindOf: token with: fallen selection: falls.
 	transition := self transitionInto: anActivation.
 
@@ -1193,6 +1203,7 @@ FBFlowInstance >> rewindTo: anActivation [
 	taken do: [ :each | each cancelled ].
 	activations removeAllSuchThat: [ :each | fallen identityIncludes: each ].
 	events removeAllSuchThat: [ :each | each isKindOf: FBFlowInstanceEnded ].
+	self restoreJoinStatesAfterRewindOf: token with: fallen selection: falls.
 
 	fresh := FBToken new
 		         parent: token parent;
@@ -1207,22 +1218,141 @@ FBFlowInstance >> rewindTo: anActivation [
 ]
 
 { #category : 'cancelling' }
+FBFlowInstance >> activationsSatisfying: aBlock closingOverJoins: arrivals [
+	"the activations on the tokens aBlock accepts, closed over the joins among them. A
+	join goes on from whichever branch arrived last, so behind a join that falls - or one
+	of whose arrivals does - the strand can hang on the token of another arrival. The
+	tokens of all arrivals sharing a pass with a fallen join are added to arrivals, which
+	aBlock reads to take their descendants as well - not the arrivals themselves. Asked
+	of the activations rather than of the join states, which an ended instance no longer
+	has; only the releasing arrival has descendants"
+
+	| fallen found |
+	[
+	fallen := self activations select: [ :each | aBlock value: each token ].
+	found := ((self joinActivationsSharingAPassWith: fallen) collect: [ :each | each token ])
+		         reject: [ :each | arrivals identityIncludes: each ].
+	arrivals addAll: found.
+	found isEmpty ] whileFalse.
+	^ fallen
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> joinActivationsSharingAPassWith: someActivations [
+	"my activations of a join that someActivations hold an arrival of, for the same pass"
+
+	| joins |
+	joins := someActivations select: [ :each | each node collectsArrivals ].
+	^ self activations select: [ :each |
+		  joins anySatisfy: [ :join |
+			  (each node isIdenticalTo: join node) and: [ each token split == join token split ] ] ]
+]
+
+{ #category : 'cancelling' }
 FBFlowInstance >> checkRewindOf: aToken with: fallenActivations selection: aBlock [
 	"signal FBRewindNotSupported unless #rewindTo: can take aToken's strand back as a
 	whole. Changes nothing"
 
-	| tokens |
+	| tokens pass |
 	(scope notNil and: [ scope outer isNil and: [ scope isCancelled not ] ]) ifFalse: [
 		FBRewindNotSupported signal: 'a cancelled instance or a sub flow instance cannot be rewound' ].
 	tokens := OrderedCollection with: aToken.
 	tokens addAll: (fallenActivations collect: [ :each | each token ]).
 	self activeExecutors do: [ :each | tokens addAll: (each tokensSatisfying: aBlock) ].
-	(tokens anySatisfy: [ :each | each split notNil ]) ifTrue: [
-		FBRewindNotSupported signal: 'rewinding across a split is not supported yet' ].
 	(tokens allSatisfy: [ :each | scope == each scope ]) ifFalse: [
 		FBRewindNotSupported signal: 'rewinding across a nested scope is not supported yet' ].
 	(fallenActivations allSatisfy: [ :each | each node allowsRewind ]) ifFalse: [
-		FBRewindNotSupported signal: 'rewinding a join, a parallel node or a sub flow is not supported yet' ]
+		FBRewindNotSupported signal: 'rewinding a parallel node or a sub flow is not supported yet' ].
+	(tokens anySatisfy: [ :each | each split notNil and: [ each split origin isNil ] ]) ifTrue: [
+		FBRewindNotSupported signal: 'where the split of a branch ran is unknown' ].
+	pass := aToken split.
+	[ pass notNil ] whileTrue: [
+		pass origin ifNil: [ FBRewindNotSupported signal: 'where the split of a branch ran is unknown' ].
+		((aBlock value: pass origin) not and: [ self isBranchOf: pass takenBackAround: aToken ]) ifTrue: [
+			FBRewindNotSupported signal: 'a step on a branch that was taken back cannot be rewound' ].
+		pass := pass outer ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> isBranchOf: aPass takenBackAround: aToken [
+	"was the branch of aPass that aToken lies on taken back? The pass only counts its
+	cancelled branches, it does not name them, so ask what is left of this one: a branch
+	that was not taken back still has a token queued or parked, or it reached the join,
+	an end or an error. Rewinding a branch the pass counts as never coming would let the
+	join release without waiting for it, or swallow it behind a join released already"
+
+	| branch onBranch |
+	aPass cancelledBranches = 0 ifTrue: [ ^ false ].
+	branch := aPass branchOf: aToken.
+	onBranch := [ :each | each == branch or: [ each hasAncestor: branch ] ].
+	(self activeExecutors anySatisfy: [ :each | (each tokensSatisfying: onBranch) notEmpty ]) ifTrue: [ ^ false ].
+	^ (self activations anySatisfy: [ :each |
+		   (onBranch value: each token) and: [
+			   (each hasError and: [ each token isCancelled not ]) or: [
+				   each node isFlowTerminal or: [ each node collectsArrivals and: [ each token split == aPass ] ] ] ] ]) not
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> restoreJoinStatesAfterRewindOf: aToken with: fallenActivations selection: aBlock [
+	"bring the join states in line with the activations left after a rewind. A state of a
+	pass that was opened among what fell is gone with it. A join that lost an arrival, or
+	released into what fell, collects again with the arrivals that are left. And the
+	passes aToken lies in get back a state that is missing - the instance had ended - so
+	that the branch coming again finds the others there. #cancelledBranches stays: a
+	rewound branch comes again"
+
+	| pass |
+	joinStates ifNotNil: [
+		joinStates keys do: [ :key |
+			| split |
+			split := (joinStates at: key) split.
+			(split notNil and: [ split origin notNil and: [ aBlock value: split origin ] ]) ifTrue: [
+				joinStates removeKey: key ] ] ].
+	fallenActivations do: [ :each |
+		| split |
+		split := each token split.
+		(each node collectsArrivals and: [ split isNil or: [ (aBlock value: split origin) not ] ]) ifTrue: [
+			self collectAgainAt: each ] ].
+	pass := aToken split.
+	[ pass notNil ] whileTrue: [
+		(aBlock value: pass origin) ifFalse: [
+			(self activations select: [ :each | each node collectsArrivals and: [ each token split == pass ] ])
+				do: [ :each |
+					(self joinStatesOf: pass) detect: [ :state | state joinNode isIdenticalTo: each node ] ifNone: [
+						self collectAgainAt: each ] ] ].
+		pass := pass outer ]
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> collectAgainAt: aJoinActivation [
+	"set the join state of aJoinActivation's join and pass to the arrivals my activations
+	still hold, not released, and make the state if it is missing. An arrival's activation
+	gets back what it arrived with - the releasing one held the join's merged output
+	instead. Nothing is made where no arrival is left"
+
+	| node pass remaining state |
+	node := aJoinActivation node.
+	pass := aJoinActivation token split.
+	remaining := self activations select: [ :each |
+		             (each node isIdenticalTo: node) and: [ each token split == pass ] ].
+	(remaining isEmpty and: [ (self hasJoinStateFor: node split: pass) not ]) ifTrue: [ ^ self ].
+	state := self
+		         joinStateFor: node
+		         split: pass
+		         inScope: aJoinActivation token scope.
+	state arrived: Dictionary new.
+	remaining do: [ :each |
+		each value: each argument.
+		state arrived at: each token parent put: each argument ].
+	state
+		lastArrival: (remaining isEmpty ifFalse: [ remaining last ]);
+		released: false
+]
+
+{ #category : 'cancelling' }
+FBFlowInstance >> hasJoinStateFor: aNode split: aSplitExecution [
+	joinStates ifNil: [ ^ false ].
+	^ joinStates includesKey: { aNode. aSplitExecution }
 ]
 
 { #category : 'cancelling' }
