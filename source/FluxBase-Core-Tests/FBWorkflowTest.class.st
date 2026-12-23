@@ -47,7 +47,8 @@ FBWorkflowTest >> testANewWorkflowHasAnEmptyDraftAndNoVersion [
 	self assert: workflow draft workflow identicalTo: workflow.
 	self assert: workflow currentVersion isNil.
 	self assert: workflow hasUnversionedChanges.
-	self deny: workflow createsVersionOnDemand
+	self deny: workflow createsVersionOnDemand.
+	self assert: workflow keepsVersionHistory
 ]
 
 { #category : 'tests' }
@@ -215,6 +216,19 @@ FBWorkflowTest >> testDiscardingTheDraftWithoutAVersionSignals [
 ]
 
 { #category : 'tests' }
+FBWorkflowTest >> testDraftChangedAtMarksAndResetsTheTestInstanceBeforeTheNode [
+	| workflow node |
+	workflow := self workflow.
+	workflow createVersion.
+	node := workflow draft nodeWithName: 'task'.
+	workflow draftChangedAt: node.
+	self assert: workflow hasUnversionedChanges.
+	self assert: workflow resetNodes size equals: 1.
+	self assert: (workflow resetNodes first isIdenticalTo: node).
+	self assert: workflow discardCount equals: 0
+]
+
+{ #category : 'tests' }
 FBWorkflowTest >> testDraftChangedMarksAndDiscardsTheTestInstance [
 	| workflow |
 	workflow := self workflow.
@@ -223,7 +237,8 @@ FBWorkflowTest >> testDraftChangedMarksAndDiscardsTheTestInstance [
 	self assert: workflow discardCount equals: 0.
 	workflow draftChanged.
 	self assert: workflow hasUnversionedChanges.
-	self assert: workflow discardCount equals: 1
+	self assert: workflow discardCount equals: 1.
+	self assert: workflow resetNodes isEmpty
 ]
 
 { #category : 'tests' }
@@ -297,6 +312,19 @@ FBWorkflowTest >> testVersionsAreNumberedAndChained [
 	{ first. second } do: [ :each |
 		self assert: (each flow version isIdenticalTo: each).
 		self assert: each flow workflow identicalTo: workflow ]
+]
+
+{ #category : 'tests' }
+FBWorkflowTest >> testWithoutHistoryAVersionHasNoPredecessorAndTheNumberCounts [
+	| workflow second |
+	workflow := self workflow.
+	workflow keepsVersionHistory: false.
+	workflow createVersion.
+	workflow draftChanged.
+	second := workflow createVersion.
+	self assert: second number equals: 2.
+	self assert: second previous isNil.
+	self assert: (workflow currentVersion isIdenticalTo: second)
 ]
 
 { #category : 'private' }

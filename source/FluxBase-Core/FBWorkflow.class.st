@@ -1,7 +1,7 @@
 "
-A workflow is the long-lived object around flows that change over time. It holds exactly one editable flow, the draft (the same object over all versions), and the current version, an FBFlowVersion, which holds a copy of the graph of the draft as a flow of the class of the draft. Older versions are reached from the current one through #previous; nothing else lists them, so that loading a workflow does not get slower with every version.
+A workflow is the long-lived object around flows that change over time. It holds exactly one editable flow, the draft (the same object over all versions), and the current version, an FBFlowVersion, which holds a copy of the graph of the draft as a flow of the class of the draft. Older versions are reached from the current one through #previous; nothing else lists them, so that loading a workflow does not get slower with every version. A subclass that needs no history answers false to #keepsVersionHistory.
 
-New instances run on the current version (#newInstance), instances started before stay on theirs, and a test instance runs on the draft (#newTestInstance). Whoever changes the draft tells me with #draftChanged.
+New instances run on the current version (#newInstance), instances started before stay on theirs, and a test instance runs on the draft (#newTestInstance). Whoever changes the draft tells me with #draftChanged, or with #draftChangedAt: when only a setting of one node changed.
 
 Subclasses may keep the draft somewhere else by overriding #draft and #draft:, so I reach it through these two only. Objects that were stored before their class became a subclass of mine come back with all my instance variables nil and were never initialized: reading tolerates nil and does not write.
 "
@@ -31,7 +31,7 @@ FBWorkflow >> createVersion [
 	version
 		number: (currentVersion ifNil: [ 1 ] ifNotNil: [ :former | former number + 1 ]);
 		createdAt: DateAndTime now;
-		previous: currentVersion;
+		previous: (self keepsVersionHistory ifTrue: [ currentVersion ]);
 		flow: flow.
 	currentVersion := version.
 	hasUnversionedChanges := false.
@@ -85,10 +85,18 @@ FBWorkflow >> draft: aFlow [
 
 { #category : 'versioning' }
 FBWorkflow >> draftChanged [
-	"to be sent after every change of the draft"
+	"to be sent after every change of the structure of the draft"
 
 	hasUnversionedChanges := true.
 	self discardTestInstance
+]
+
+{ #category : 'versioning' }
+FBWorkflow >> draftChangedAt: aNode [
+	"to be sent after a setting of aNode in the draft changed, while the structure of the draft stayed the same"
+
+	hasUnversionedChanges := true.
+	self resetTestInstanceBefore: aNode
 ]
 
 { #category : 'testing' }
@@ -102,6 +110,13 @@ FBWorkflow >> hasUnversionedChanges [
 FBWorkflow >> initialize [
 	super initialize.
 	self draft: self newDraft
+]
+
+{ #category : 'testing' }
+FBWorkflow >> keepsVersionHistory [
+	"whether a new version holds on to the former one as its #previous. If not, the former version is no longer reachable from me, the number keeps counting. A method and not stored state, subclasses override it"
+
+	^ true
 ]
 
 { #category : 'initialization' }
@@ -135,6 +150,11 @@ FBWorkflow >> newTestInstance [
 	"an instance of my draft"
 
 	^ self draft newInstance
+]
+
+{ #category : 'testing' }
+FBWorkflow >> resetTestInstanceBefore: aNode [
+	"A setting of aNode in the draft changed. The default does nothing. A subclass that keeps a test instance sets it back to before that node, or discards it if it cannot"
 ]
 
 { #category : 'validating' }
