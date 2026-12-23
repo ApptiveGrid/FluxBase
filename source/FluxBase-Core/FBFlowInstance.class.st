@@ -1187,7 +1187,7 @@ FBFlowInstance >> rewindTo: anActivation [
 	back (a cancelled strand, a loser of a deferred choice)"
 
 	| token arrivals falls fallen transition taken fresh |
-	(self activations anySatisfy: [ :each | each isIdenticalTo: anActivation ]) ifFalse: [
+	(self activations identityIncludes: anActivation) ifFalse: [
 		FBRewindNotSupported signal: 'not an activation of this instance' ].
 	token := anActivation token.
 	arrivals := OrderedCollection new.
@@ -1259,7 +1259,7 @@ FBFlowInstance >> checkRewindOf: aToken with: fallenActivations selection: aBloc
 	tokens := OrderedCollection with: aToken.
 	tokens addAll: (fallenActivations collect: [ :each | each token ]).
 	self activeExecutors do: [ :each | tokens addAll: (each tokensSatisfying: aBlock) ].
-	(tokens allSatisfy: [ :each | scope isIdenticalTo: each scope ]) ifFalse: [
+	(tokens allSatisfy: [ :each | scope == each scope ]) ifFalse: [
 		FBRewindNotSupported signal: 'rewinding across a nested scope is not supported yet' ].
 	(fallenActivations allSatisfy: [ :each | each node allowsRewind ]) ifFalse: [
 		FBRewindNotSupported signal: 'rewinding a parallel node or a sub flow is not supported yet' ].
