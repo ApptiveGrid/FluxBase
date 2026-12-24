@@ -1451,6 +1451,30 @@ FBRewindTest >> testRewindingToTheStepBeforeAnOpenLoop [
 	self assertRanAgain: #( 'a' 'b1' 'after' ) in: runs times: #( 2 4 1 )
 ]
 
+{ #category : 'tests' }
+FBRewindTest >> testRewoundStepRunsWithTheSettingsTakenOver [
+	"an instance on a copy of the graph is past a step when a setting of that step changes in the original"
+
+	| flow step instance copied |
+	step := FBPluggableTask named: 'step'.
+	step produces: 'old'.
+	flow := self flowOf: {
+			        step.
+			        (self waitNamed: 'wait') }.
+	instance := flow copyGraph newInstance.
+	instance executeWith: 1.
+	copied := instance flow nodeWithId: step id.
+	self assert: (instance activationOfNode: copied) value equals: 'old'.
+
+	step produces: 'new'.
+	copied copySettingsFrom: step.
+	instance rewindTo: (instance activationOfNode: copied).
+	instance execute.
+
+	self assert: (instance activationOfNode: copied) value equals: 'new'.
+	self assert: instance state equals: #waiting
+]
+
 { #category : 'private' }
 FBRewindTest >> twoStepsAndOneFork: runs [
 	"'l1' -> 'l2' beside 'r'"
